@@ -1,0 +1,5 @@
+/target
+/data
+/out
+*.aux.xml
+/work

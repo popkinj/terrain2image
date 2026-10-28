@@ -1,0 +1,26 @@
+# Central Vancouver Island from over the Strait of Georgia, looking south-west across
+# Lantzville and Nanoose to Mount Benson, Mount Arrowsmith and the mountains behind.
+# DEM (not included): 10 m cells in UTM 10N. Land is the BC 1 m LiDAR; the sea floor is CHS
+# NONNA-100, moved from chart datum to mean sea level. See "Preparing a DEM" in the README.
+dem = "../data/central-island.tif"
+exaggeration = 1.5
+
+[camera]
+target = { lon = -124.12, lat = 49.20 }   # just inland of Lantzville
+heading = 235                             # looking south-west
+pitch = 14                                # degrees below the horizon
+distance = 30000                          # metres from the camera to the target
+fov = 45
+
+[output]
+path = "../out/central-island.png"
+width = 3000
+height = 1750
+spp = 16
+
+[sun]
+azimuth = 150                             # from the south-south-east, left of the view
+altitude = 25
+
+[water]
+isobaths = 50

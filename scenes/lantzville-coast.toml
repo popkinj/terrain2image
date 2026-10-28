@@ -1,0 +1,26 @@
+# Close-up: Nanoose peninsula, Nanoose Bay and the Winchelsea islets from over the Strait of
+# Georgia, looking south-south-west, with the Lantzville shore across the top left. The coast is the BC 1 m LiDAR
+# at 2 m cells; the sea floor is CHS NONNA-100.
+# DEM (not included): 2 m cells in UTM 10N. See "Preparing a DEM" in the README.
+dem = "../data/lantzville-2m.tif"
+exaggeration = 1.5
+
+[camera]
+target = { lon = -124.10, lat = 49.272 }  # off Fairwinds, on the Nanoose peninsula
+heading = 210                             # looking south-south-west
+pitch = 37                                # degrees below the horizon; shallower runs off the DEM (sky top-left)
+distance = 8000                           # metres from the camera to the target
+fov = 45
+
+[output]
+path = "../out/lantzville-coast.png"
+width = 3000
+height = 1750
+spp = 16
+
+[sun]
+azimuth = 150                             # from the south-south-east, left of the view
+altitude = 20                             # a little lower than the wide views, to rake the shore
+
+[water]
+isobaths = 10

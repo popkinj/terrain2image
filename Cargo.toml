@@ -1,0 +1,24 @@
+[package]
+name = "terrain2image"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.85"
+description = "Render oblique, sun-lit, elevation-coloured views of a DEM, sea floor and all, from a single binary"
+license = "MIT"
+authors = ["Jamie Popkin <popkinj@littleearth.ca>"]
+repository = "https://github.com/popkinj/terrain2image"
+keywords = ["gis", "dem", "terrain", "bathymetry", "rendering"]
+categories = ["science::geo", "rendering", "command-line-utilities"]
+
+[dependencies]
+anyhow = "1"
+clap = { version = "4", features = ["derive"] }
+image = { version = "0.25", default-features = false, features = ["png"] }
+rayon = "1"
+serde = { version = "1", features = ["derive"] }
+tiff = "0.11"
+toml = "1"
+
+[profile.release]
+lto = "thin"
+codegen-units = 1
