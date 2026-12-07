@@ -1,0 +1,43 @@
+# Looking west across Vancouver Island, coast to coast: Barkley Sound and Alberni Inlet at the
+# top left, the Arrowsmith range, the east coast from Nanoose to Qualicum Beach, and Denman and
+# Hornby islands on the right. A 4:1 strip under the low midday sun of the December solstice,
+# with the same "night" look as regional.toml.
+# DEM (not included): the same 25 m land + sea DEM as regional.toml.
+dem = "../data/topobathy_vi.tif"
+exaggeration = 1.5
+
+[camera]
+target = { lon = -124.7518, lat = 49.2003 }   # the Alberni Valley, south-east of Port Alberni
+heading = 285                             # looking a little north of west
+pitch = 62                                # degrees below the horizon
+distance = 140000                         # metres from the camera to the target
+fov = 50
+
+[output]
+path = "../out/coast-to-coast.png"
+width = 3200
+height = 800
+spp = 16
+exposure = 1.2                            # a little brighter, to suit the darker ramps
+
+[sun]
+time = 2026-12-21T12:15:00-08:00          # the December solstice, 12:15: low, from the south
+color = "#ffe2b8"                         # warm, like lamp light
+intensity = 2.2
+
+[sky]
+zenith = "#2c4a68"                        # a darker sky lights the shadows less, and cooler
+horizon = "#5a7186"
+intensity = 0.65
+
+[ramps]
+land = "../ramps/land-night.txt"          # deeper, greyer greens and a dull sand shore
+sea = "../ramps/sea-night.txt"            # shelves as muted teal rather than a pale glow
+
+[water]
+color = "#163a58"
+clarity = [25, 70, 120]                   # murkier than the default, so shallow shelves glow less
+
+[haze]
+color = "#22384a"
+distance = 250000                         # thinner than the default, so the far coast stays clear

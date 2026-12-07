@@ -2,7 +2,7 @@
 
 Render an oblique, sun-lit, elevation-coloured view of a digital elevation model, sea floor and all, from one self-contained binary.
 
-![The Nanoose peninsula and the Winchelsea islets from over the Strait of Georgia](images/lantzville-coast.jpg)
+![Central Vancouver Island from high over the Strait of Georgia, looking south-west past Lasqueti and Texada islands to the Arrowsmith range](images/regional.jpg)
 
 You give it a GeoTIFF DEM and a short scene file that says where the camera is and where the sun is. It traces a ray through every pixel into the terrain. Ground is coloured by elevation and lit by the sun, with cast shadows, and by the sky. Below sea level, the sea floor is seen *through* water that reflects the sky and absorbs red light faster than blue, so depth reads as colour: turquoise shelves and navy trenches.
 
@@ -126,7 +126,7 @@ Unknown keys are an error, so a misspelt setting can't be silently ignored.
 
 ### Colour ramps
 
-Ramps use GDAL's `gdaldem color-relief` text format, one `elevation red green blue` stop per line. Any file you use here also works with `gdaldem color-relief` for a flat preview. There are two ramps: `land` for ground at or above water level and `sea` for the sea floor. The defaults are in [`ramps/`](ramps/).
+Ramps use GDAL's `gdaldem color-relief` text format, one `elevation red green blue` stop per line. Any file you use here also works with `gdaldem color-relief` for a flat preview. There are two ramps: `land` for ground at or above water level and `sea` for the sea floor. The defaults are [`ramps/land.txt`](ramps/land.txt) and [`ramps/sea.txt`](ramps/sea.txt). [`ramps/land-night.txt`](ramps/land-night.txt) and [`ramps/sea-night.txt`](ramps/sea-night.txt) are darker, greyer alternatives that sit well on a dark background; the pictures here use them.
 
 By default, colours blend along a smooth curve between stops (monotone cubic, Fritsch–Carlson), not in straight lines. On a lit surface, the kinks of straight-line blending show up as false contours.
 
@@ -177,7 +177,7 @@ terrain2image reads the DEM as it is: it doesn't reproject, merge or interpolate
 
    Bathymetry is often much coarser than land data (100 m against 1–25 m, say). Upsampled bilinearly, its cells show on a lit sea floor as diamond-shaped facets; `-r cubicspline` smooths them away. Give `-te` in the target CRS rather than in lon/lat with `-te_srs`: how `-te_srs` turns a lon/lat box into a grid has changed between GDAL versions.
 
-3. **Put both on the same vertical datum.** Land heights are usually above mean sea level (in Canada, CGVD2013). Nautical bathymetry is usually depth below *chart datum*, roughly the lowest tide, with tidal flats given as positive "drying heights". Left alone, the sea floor sits a few metres too high and drying flats come out as land. Lower the bathymetry by the height of mean sea level above chart datum at your site, which tide-station data gives (around Nanaimo, BC, it is about 3 m):
+3. **Put both on the same vertical datum.** Land heights are usually above mean sea level (in Canada, CGVD2013). Nautical bathymetry is usually depth below *chart datum*, roughly the lowest tide, with tidal flats given as positive "drying heights". Left alone, the sea floor sits a few metres too high and drying flats come out as land. Lower the bathymetry by the height of mean sea level above chart datum at your site, which tide-station data gives (around the Strait of Georgia, BC, it is about 3 m):
 
    ```sh
    gdal_calc.py -A sea.tif --calc="A - 3" --NoDataValue=-9999 --outfile=sea-msl.tif
@@ -221,15 +221,15 @@ python3 tools/check-ortho.py dem.tif       # lighting vs gdaldem hillshade
 
 ## Example scenes
 
-[`scenes/`](scenes/) holds the scenes behind the Vancouver Island renders, as worked examples of camera and sun settings:
+[`scenes/`](scenes/) holds the scenes behind the Vancouver Island renders, as worked examples of camera, sun and colour settings:
 
-- `central-island.toml`: central Vancouver Island from over the Strait of Georgia, at 10 m.
-- `lantzville-coast.toml`: the Nanoose peninsula and the Winchelsea islets, at 2 m (the picture at the top).
-- `nanaimo-harbour.toml`: Nanaimo harbour, past Gabriola, Newcastle and Protection islands, at 2 m (below).
+- `regional.toml`: central Vancouver Island from high over the Strait of Georgia, from a 25 m DEM (the picture at the top). The sun is worked out from a date and time, and the darker ramps, warm sun and dark sky give it a "night" look.
+- `coast-to-coast.toml`: looking west across the whole island, from the Strait of Georgia to Barkley Sound, as a 4:1 strip under the low winter-solstice sun (below). Same DEM and look.
+- `central-island.toml`: a closer view of the east coast at 10 m, with the default colours.
 
 Their DEMs are not in the repository. They were made from the data below, along the lines of [Preparing a DEM](#preparing-a-dem).
 
-![Nanaimo harbour from over the Strait of Georgia](images/nanaimo-harbour.jpg)
+![Looking west across Vancouver Island under a low winter sun, from the Strait of Georgia over the Arrowsmith range and Alberni Inlet to Barkley Sound](images/coast-to-coast.jpg)
 
 ## Data
 

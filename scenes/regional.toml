@@ -1,0 +1,43 @@
+# Central Vancouver Island from high over the Strait of Georgia, looking south-west past
+# Lasqueti and Texada islands to the Arrowsmith range. The sun is worked out for a late-August
+# morning; darker ramps, a warm sun and a dark sky give it a "night" look.
+# DEM (not included): land and sea floor at 25 m in BC Albers (EPSG:3005), the provincial DEM
+# merged with CHS NONNA bathymetry. See "Preparing a DEM" in the README.
+dem = "../data/topobathy_vi.tif"
+exaggeration = 1.5
+
+[camera]
+target = { lon = -124.4724, lat = 49.3251 }   # just inland of Qualicum Beach
+heading = 222                             # looking south-west
+pitch = 54                                # degrees below the horizon
+distance = 165000                         # metres from the camera to the target
+fov = 45
+
+[output]
+path = "../out/regional.png"
+width = 3200
+height = 1398
+spp = 16
+exposure = 1.2                            # a little brighter, to suit the darker ramps
+
+[sun]
+time = 2026-08-28T10:00:00-07:00          # late August, 10:00; worked out at the camera target
+color = "#ffe2b8"                         # warm, like lamp light
+intensity = 2.2
+
+[sky]
+zenith = "#2c4a68"                        # a darker sky lights the shadows less, and cooler
+horizon = "#5a7186"
+intensity = 0.65
+
+[ramps]
+land = "../ramps/land-night.txt"          # deeper, greyer greens and a dull sand shore
+sea = "../ramps/sea-night.txt"            # shelves as muted teal rather than a pale glow
+
+[water]
+color = "#163a58"
+clarity = [25, 70, 120]                   # murkier than the default, so shallow shelves glow less
+
+[haze]
+color = "#22384a"
+distance = 250000                         # thinner than the default, so the far coast stays clear
