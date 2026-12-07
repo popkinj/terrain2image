@@ -1,0 +1,44 @@
+# The littleearth.ca profile page: west across Vancouver Island, coast to coast, from the Strait
+# of Georgia over the Arrowsmith range and Alberni Inlet to Barkley Sound. 4:1.
+# Night grade, for the site's dark theme: darker ramps, a warm sun and a dark sky.
+# DEM (not included): land and sea floor at 25 m in BC Albers (EPSG:3005): coastal LiDAR and the
+# provincial DEM merged with CHS NONNA bathymetry. See "Preparing a DEM" in the README.
+dem = "../../data/topobathy_vi.tif"
+exaggeration = 1.5
+
+[camera]
+target = { lon = -124.7518, lat = 49.2003 }
+heading = 285
+pitch = 62
+distance = 140000
+fov = 50
+
+[output]
+path = "../../out/profile-night.png"
+width = 3200
+height = 800
+spp = 16
+exposure = 1.2                       # a little brighter, to suit the darker ramps
+
+[sun]
+time = 2026-12-21T12:15:00-08:00     # the December solstice, 12:15; worked out at the camera target
+color = "#ffe2b8"                    # warm, like lamp light
+intensity = 2.2
+
+[sky]
+zenith = "#2c4a68"                   # a darker sky lights the shadows less, and cooler
+horizon = "#5a7186"
+intensity = 0.65
+
+[ramps]
+land = "../../ramps/land-night.txt"  # deeper, greyer greens and a dull sand shore
+sea = "../../ramps/sea-night.txt"    # shelves as muted teal rather than a pale glow
+
+[water]
+isobaths = 0
+color = "#163a58"                    # deep water close to the dark page's background
+clarity = [25, 70, 120]              # murkier than the default, so shelves glow less; also hides a seam in the 25 m bathymetry
+
+[haze]
+color = "#22384a"
+distance = 250000

@@ -1,0 +1,41 @@
+# Clayoquot Sound and the west coast from over the Pacific, looking north-east into the
+# Strathcona mountains, in the night grade.
+# DEM (not included): land and sea floor at 25 m in BC Albers (EPSG:3005): coastal LiDAR and the
+# provincial DEM merged with CHS NONNA bathymetry. See "Preparing a DEM" in the README.
+dem = "../../data/topobathy_vi.tif"
+exaggeration = 1.5
+
+[camera]
+target = { lon = -125.95, lat = 49.22 }
+heading = 40
+pitch = 50
+distance = 65000
+fov = 45
+
+[output]
+path = "../../out/clayoquot-night.png"
+width = 3200
+height = 1800
+exposure = 1.2                       # a little brighter, to suit the darker ramps
+
+[sun]
+time = 2026-08-28T10:00:00-07:00
+color = "#ffe2b8"                    # warm, like lamp light
+intensity = 2.2
+
+[sky]
+zenith = "#2c4a68"                   # a darker sky lights the shadows less, and cooler
+horizon = "#5a7186"
+intensity = 0.65
+
+[ramps]
+land = "../../ramps/land-night.txt"
+sea = "../../ramps/sea-night.txt"
+
+[water]
+color = "#163a58"
+clarity = [25, 70, 120]              # murky, so a seam in the offshore bathymetry stays hidden
+
+[haze]
+color = "#22384a"
+distance = 250000

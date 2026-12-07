@@ -1,0 +1,33 @@
+# Barkley Sound and the Broken Group islands from over the continental shelf, looking north-east
+# up Alberni Inlet, on a midsummer evening.
+# DEM (not included): land and sea floor at 25 m in BC Albers (EPSG:3005): coastal LiDAR and the
+# provincial DEM merged with CHS NONNA bathymetry. See "Preparing a DEM" in the README.
+dem = "../../data/topobathy_vi.tif"
+exaggeration = 1.5
+
+[camera]
+target = { lon = -125.25, lat = 48.95 }
+heading = 40                         # looking north-east
+pitch = 38                           # degrees below the horizon
+distance = 52000                     # metres from the camera to the target
+fov = 45
+
+[output]
+path = "../../out/barkley-sound.png"
+width = 3200
+height = 1800
+
+[sun]
+time = 2026-06-21T20:00:00-07:00     # midsummer evening: low light from the left
+color = "#ffdcb0"
+intensity = 2.2
+
+[ramps]
+land = "../../ramps/land-coast.txt"  # greens held back from lime; sand only at the shore
+
+[water]
+clarity = [40, 110, 200]             # clear enough to see the shelves between the islands
+color = "#123f63"
+
+[haze]
+distance = 250000

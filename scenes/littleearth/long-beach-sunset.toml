@@ -1,0 +1,40 @@
+# Long Beach and Tofino from over the Pacific, looking north-west along the coast into the
+# setting sun of the summer solstice: the sun's glint, the sky in the water and a true horizon.
+# DEM (not included): land and sea floor at 25 m in BC Albers (EPSG:3005): coastal LiDAR and the
+# provincial DEM merged with CHS NONNA bathymetry. See "Preparing a DEM" in the README.
+dem = "../../data/topobathy_vi.tif"
+exaggeration = 1.5
+
+[camera]
+target = { lon = -125.95, lat = 49.10 }
+heading = 312                        # looking north-west, along the coast
+pitch = 8                            # almost level: a true horizon
+distance = 20000
+fov = 40
+
+[output]
+path = "../../out/long-beach-sunset.png"
+width = 3200
+height = 1800
+
+[sun]
+time = 2026-06-21T21:00:00-07:00     # half an hour before sunset, just left of the view's centre
+color = "#ffc48c"
+intensity = 2.6
+
+[sky]
+zenith = "#36587e"
+horizon = "#d9c3ae"
+intensity = 0.45
+
+[ramps]
+land = "../../ramps/land-coast.txt"
+sea = "../../ramps/sea-paper.txt"
+
+[water]
+clarity = [25, 70, 120]
+color = "#163a58"
+
+[haze]
+distance = 150000
+color = "#aab4be"                    # cool, so the far sea stays sea

@@ -1,0 +1,36 @@
+# The littleearth.ca profile page: west across Vancouver Island, coast to coast, from the Strait
+# of Georgia over the Arrowsmith range and Alberni Inlet to Barkley Sound. 4:1.
+# Sand-paper grade, for the site's light theme: sage greens and steel-blue water.
+# DEM (not included): land and sea floor at 25 m in BC Albers (EPSG:3005): coastal LiDAR and the
+# provincial DEM merged with CHS NONNA bathymetry. See "Preparing a DEM" in the README.
+dem = "../../data/topobathy_vi.tif"
+exaggeration = 1.5
+
+[camera]
+target = { lon = -124.7518, lat = 49.2003 }
+heading = 285
+pitch = 62
+distance = 140000
+fov = 50
+
+[output]
+path = "../../out/profile-paper.png"
+width = 3200
+height = 800
+spp = 16
+exposure = 1.0
+
+[sun]
+time = 2026-12-21T12:15:00-08:00     # the December solstice, 12:15; worked out at the camera target
+
+[ramps]
+land = "../../ramps/land-paper.txt"  # greens moved toward sage, for a light page
+sea = "../../ramps/sea-paper.txt"    # the shallow end toned down, so the inshore shelf glows less
+
+[water]
+isobaths = 0                         # no depth lines: they read as rings when small
+color = "#1d4a6a"                    # deep water a steel blue
+clarity = [25, 70, 120]              # murkier than the default, so shelves glow less; also hides a seam in the 25 m bathymetry
+
+[haze]
+distance = 250000                    # thinner than the default, so the far coast doesn't fade into the sky

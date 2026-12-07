@@ -68,6 +68,12 @@ fn main() -> Result<()> {
     }
     scene.camera.ortho |= args.ortho;
 
+    // Make the output's folder if it is missing (the scenes write to out/, which is not in the
+    // repository). Before rendering, so a path that can't be written fails at once.
+    if let Some(dir) = scene.output.path.parent().filter(|d| !d.as_os_str().is_empty()) {
+        std::fs::create_dir_all(dir).with_context(|| format!("creating {}", dir.display()))?;
+    }
+
     let start = Instant::now();
     let dem = Dem::open(&scene.dem, scene.nodata_fill)?;
     let (lo, hi) = dem.range();

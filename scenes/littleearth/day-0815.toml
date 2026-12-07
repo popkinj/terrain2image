@@ -1,0 +1,21 @@
+# Mount Arrowsmith from over Parksville, looking south-west, on 21 June at 08:15 (morning).
+# One of four: the same file at four times of day, with the built-in colours.
+# DEM (not included): 10 m cells in UTM 10N: BC LiDAR on land, CHS NONNA-100 on the sea floor,
+# moved from chart datum to mean sea level. See "Preparing a DEM" in the README.
+dem = "../../data/central-island.tif"
+exaggeration = 1.5
+
+[camera]
+target = { lon = -124.60, lat = 49.22 }
+heading = 225
+pitch = 30
+distance = 22000
+fov = 40
+
+[output]
+path = "../../out/day-0815.png"
+width = 1600
+height = 900
+
+[sun]
+time = 2026-06-21T08:15:00-07:00

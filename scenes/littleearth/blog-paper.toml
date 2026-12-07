@@ -1,0 +1,37 @@
+# The littleearth.ca Field Notes page: central Vancouver Island from over the Strait of Georgia,
+# past Lasqueti and Texada islands to Mount Arrowsmith. 4:1.
+# Sand-paper grade, for the site's light theme: sage greens and steel-blue water.
+# DEM (not included): land and sea floor at 25 m in BC Albers (EPSG:3005): coastal LiDAR and the
+# provincial DEM merged with CHS NONNA bathymetry. See "Preparing a DEM" in the README.
+dem = "../../data/topobathy_vi.tif"
+exaggeration = 1.5
+
+[camera]
+target = { lon = -124.5234, lat = 49.4222 }
+heading = 228
+pitch = 46
+distance = 170000
+fov = 47
+
+[output]
+path = "../../out/blog-paper.png"
+width = 3200
+height = 800
+spp = 16
+exposure = 1.0
+
+[sun]
+azimuth = 160
+altitude = 25
+
+[ramps]
+land = "../../ramps/land-paper.txt"  # greens moved toward sage, for a light page
+sea = "../../ramps/sea-paper.txt"    # the shallow end toned down, so the inshore shelf glows less
+
+[water]
+isobaths = 0                         # no depth lines: they read as rings when small
+color = "#1d4a6a"                    # deep water a steel blue
+clarity = [25, 70, 120]              # murkier than the default, so shelves glow less; also hides a seam in the 25 m bathymetry
+
+[haze]
+distance = 250000                    # thinner than the default, so the far coast doesn't fade into the sky

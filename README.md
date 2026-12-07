@@ -6,7 +6,7 @@ Render an oblique, sun-lit, elevation-coloured view of a digital elevation model
 
 You give it a GeoTIFF DEM and a short scene file that says where the camera is and where the sun is. It traces a ray through every pixel into the terrain. Ground is coloured by elevation and lit by the sun, with cast shadows, and by the sky. Below sea level, the sea floor is seen *through* water that reflects the sky and absorbs red light faster than blue, so depth reads as colour: turquoise shelves and navy trenches.
 
-It was written for the [Little Earth](https://littleearth.ca/) Field Note on central Vancouver Island.
+It was written for [Little Earth](https://littleearth.ca/). The Field Note [Seeing Through the Strait](https://littleearth.ca/blog/seeing-through-the-strait/) shows what it makes of Vancouver Island, with the command and scene file behind every picture.
 
 ## Build
 
@@ -226,6 +226,7 @@ python3 tools/check-ortho.py dem.tif       # lighting vs gdaldem hillshade
 - `regional.toml`: central Vancouver Island from high over the Strait of Georgia, from a 25 m DEM (the picture at the top). The sun is worked out from a date and time, and the darker ramps, warm sun and dark sky give it a "night" look.
 - `coast-to-coast.toml`: looking west across the whole island, from the Strait of Georgia to Barkley Sound, as a 4:1 strip under the low winter-solstice sun (below). Same DEM and look.
 - `central-island.toml`: a closer view of the east coast at 10 m, with the default colours.
+- [`littleearth/`](scenes/littleearth/): every render on [littleearth.ca](https://littleearth.ca/) and in its Field Note, from the site's night and sand-paper page headers to the west coast, the mountains, straight-down LiDAR views and a drained Barkley Sound. Their extra ramps are in [`ramps/`](ramps/): `land-day`, `land-paper` and `sea-paper` (the site's grades), `land-coast`, `land-winter`, `land-plaster` and `sea-dry`.
 
 Their DEMs are not in the repository. They were made from the data below, along the lines of [Preparing a DEM](#preparing-a-dem).
 

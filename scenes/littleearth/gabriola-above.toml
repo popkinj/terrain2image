@@ -1,0 +1,29 @@
+# Straight down on the north-west end of Gabriola Island, its sandstone ridges running into the
+# sea, raked by the low sun of an early midsummer morning, from the north-east.
+# DEM (not included): 2 m cells in UTM 10N: the BC 1 m LiDAR on land, CHS NONNA-100 on the sea
+# floor. See "Preparing a DEM" in the README.
+dem = "../../data/nanaimo-2m.tif"
+exaggeration = 1.5
+
+[camera]
+target = { lon = -123.851, lat = 49.190 }
+heading = 30
+pitch = 90
+distance = 12000
+fov = 16
+
+[output]
+path = "../../out/gabriola-above.png"
+width = 2400
+height = 2400
+exposure = 0.9                       # a touch darker, so the pale land holds on a light page
+
+[sun]
+time = 2026-06-21T06:30:00-07:00
+
+[ramps]
+land = "../../ramps/land-plaster.txt"
+sea = "../../ramps/sea-paper.txt"
+
+[water]
+clarity = [25, 70, 120]              # murky: a darker rim along the coast

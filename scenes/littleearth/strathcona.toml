@@ -1,0 +1,31 @@
+# The Strathcona mountains from over the Comox Glacier, looking west-south-west, under a low
+# January morning sun, with snow on the upper slopes.
+# DEM (not included): land and sea floor at 25 m in BC Albers (EPSG:3005): coastal LiDAR and the
+# provincial DEM merged with CHS NONNA bathymetry. See "Preparing a DEM" in the README.
+dem = "../../data/topobathy_vi.tif"
+exaggeration = 1.5
+
+[camera]
+target = { lon = -125.75, lat = 49.60 }
+heading = 250
+pitch = 25
+distance = 50000
+fov = 45
+
+[output]
+path = "../../out/strathcona.png"
+width = 3200
+height = 1800
+
+[sun]
+time = 2026-01-15T10:00:00-08:00
+color = "#ffeedd"
+
+[sky]
+intensity = 0.6                      # a little more blue sky light in the shaded snow
+
+[ramps]
+land = "../../ramps/land-winter.txt" # forest to rock to snow between 900 and 1,550 m
+
+[haze]
+distance = 200000
