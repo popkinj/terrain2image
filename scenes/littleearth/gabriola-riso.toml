@@ -1,0 +1,41 @@
+# Straight down on the north-west end of Gabriola Island, its sandstone ridges running into the
+# sea, raked by the low sun of an early midsummer morning, from the north-east. Printed as a
+# two-ink risograph: fluorescent pink on the land, riso blue in every shadow and across the sea,
+# and the paper left bare along the shore.
+# DEM (not included): 2 m cells in UTM 10N: the BC 1 m LiDAR on land, CHS NONNA-100 on the sea
+# floor. See "Preparing a DEM" in the README.
+dem = "../../data/nanaimo-2m.tif"
+exaggeration = 1.5
+
+[camera]
+target = { lon = -123.851, lat = 49.190 }
+heading = 30
+pitch = 90
+distance = 12000
+fov = 16
+
+[output]
+path = "../../out/gabriola-riso.png"
+width = 2400
+height = 2400
+tonemap = "clamp"                    # full-strength inks
+
+[sun]
+time = 2026-06-21T06:30:00-07:00
+color = "#fff6ec"                    # the paper: lit slopes print the pink ink alone
+intensity = 4.0                      # strong, since the sun is only 10 degrees up
+
+[sky]
+zenith = "#0078bf"                   # riso blue, the second ink: it fills every shadow
+horizon = "#0078bf"
+intensity = 0.6
+
+[ramps]
+land = "../../ramps/land-riso.txt"   # solid fluorescent pink from a metre above the tide line
+sea = "../../ramps/sea-riso.txt"     # bare paper at the shore, deepening into the blue ink
+
+[water]
+color = "#005a9e"                    # riso blue, a shade deeper to allow for the strong sun
+clarity = [25, 70, 120]              # murky: a darker rim along the coast
+glint = 0
+reflect_land = false

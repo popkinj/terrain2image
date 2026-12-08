@@ -1,0 +1,33 @@
+# Straight down on the Ballenas islands and the shelves around them, falling into Ballenas
+# Basin, early on a midsummer morning, the sun low in the north-east. The sea floor is coloured
+# in the Haxby scale that multibeam sonar surveys are drawn in, warm in the shallows and cold in
+# the basin, and the land, which a sonar survey doesn't cover, is plain grey.
+# DEM (not included): 2 m cells in UTM 10N: the BC 1 m LiDAR on land, CHS NONNA-100 on the sea
+# floor. See "Preparing a DEM" in the README.
+dem = "../../data/lantzville-2m.tif"
+exaggeration = 1.5
+
+[camera]
+target = { lon = -124.155, lat = 49.337 }
+heading = 30                         # the top of the picture faces north-north-east
+pitch = 90                           # straight down
+distance = 14000
+fov = 20
+
+[output]
+path = "../../out/ballenas-multibeam.png"
+width = 2400
+height = 2400
+tonemap = "clamp"                    # the survey scale at full strength
+
+[sun]
+time = 2026-06-21T06:30:00-07:00     # low from the north-east, across the top of the picture
+
+[ramps]
+land = "../../ramps/land-multibeam.txt"  # plain grey
+sea = "../../ramps/sea-multibeam.txt"    # Haxby: white-pink in the shallows to violet in the basin
+
+[water]
+clarity = [5000, 5000, 5000]         # all but perfectly clear, so the scale's colours survive the water
+glint = 0
+reflect_land = false
