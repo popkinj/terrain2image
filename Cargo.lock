@@ -481,6 +481,7 @@ dependencies = [
  "clap",
  "console_error_panic_hook",
  "image",
+ "miniz_oxide 0.8.9",
  "rayon",
  "serde",
  "tiff",

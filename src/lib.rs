@@ -6,10 +6,12 @@
 //! draw the same picture from the same scene and DEM.
 
 pub mod camera;
+pub mod cop;
 pub mod dem;
 pub mod geo;
 pub mod ramp;
 pub mod render;
+pub mod resample;
 pub mod scene;
 pub mod sun;
 pub mod terrain;
@@ -17,6 +19,8 @@ pub mod vec3;
 
 #[cfg(feature = "wasm")]
 pub mod wasm;
+#[cfg(feature = "wasm")]
+pub mod wasm_source;
 
 use anyhow::Result;
 

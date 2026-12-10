@@ -31,6 +31,8 @@ wasm = ["dep:wasm-bindgen", "dep:console_error_panic_hook"]
 anyhow = "1"
 serde = { version = "1", features = ["derive"] }
 toml = "1"
+# Inflates Copernicus DEM blocks (cop.rs); pure Rust, so it builds for the browser too.
+miniz_oxide = "0.8"
 clap = { version = "4", features = ["derive"], optional = true }
 image = { version = "0.25", default-features = false, features = ["png"], optional = true }
 rayon = { version = "1", optional = true }

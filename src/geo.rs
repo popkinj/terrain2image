@@ -1,5 +1,7 @@
 //! Longitude/latitude to the DEM's projected CRS, so a scene can name its camera target
 //! in degrees. Covers UTM (WGS 84 and NAD83) and BC Albers; anything else takes x/y.
+//! The other way, UTM back to longitude/latitude, is for cutting a UTM window out of a
+//! longitude/latitude elevation source (`resample.rs`).
 
 use anyhow::{Result, bail};
 
@@ -18,6 +20,89 @@ pub fn project(epsg: Option<u32>, lon: f64, lat: f64) -> Result<(f64, f64)> {
         ),
         None => bail!("the DEM has no EPSG code; give the camera target as x/y in the DEM's CRS"),
     })
+}
+
+/// UTM easting/northing back to longitude/latitude, in degrees.
+pub fn unproject(epsg: Option<u32>, x: f64, y: f64) -> Result<(f64, f64)> {
+    match epsg {
+        Some(e) => Ok(Utm::from_epsg(e)?.inverse(x, y)),
+        None => bail!("the grid has no EPSG code, so it can't be converted to lon/lat"),
+    }
+}
+
+/// One UTM zone, with the constants of the inverse projection worked out once so a whole
+/// grid can be converted quickly.
+#[derive(Clone, Copy, Debug)]
+pub struct Utm {
+    /// Central meridian, radians.
+    lam0: f64,
+    south: bool,
+    /// Scale factor times the rectifying radius.
+    k0a: f64,
+    beta: [f64; 3],
+    delta: [f64; 3],
+}
+
+impl Utm {
+    pub fn from_epsg(epsg: u32) -> Result<Utm> {
+        Ok(match epsg {
+            32601..=32660 => Utm::new(epsg - 32600, false, F_WGS84),
+            32701..=32760 => Utm::new(epsg - 32700, true, F_WGS84),
+            26901..=26923 => Utm::new(epsg - 26900, false, F_GRS80),
+            e => bail!("EPSG:{e} is not a UTM zone this program can convert to lon/lat"),
+        })
+    }
+
+    /// The WGS 84 zone a place falls in, as an EPSG code (326xx north, 327xx south).
+    pub fn epsg_for(lon: f64, lat: f64) -> u32 {
+        let zone = (((lon + 180.0).rem_euclid(360.0)) / 6.0).floor() as u32 % 60 + 1;
+        if lat < 0.0 {
+            32700 + zone
+        } else {
+            32600 + zone
+        }
+    }
+
+    fn new(zone: u32, south: bool, f: f64) -> Utm {
+        // Krüger's series in the third flattening n, to n³: good to well under a
+        // millimetre anywhere a UTM zone is used (Karney 2011, eq. 35-36).
+        let n = f / (2.0 - f);
+        let (n2, n3) = (n * n, n * n * n);
+        Utm {
+            lam0: (zone as f64 * 6.0 - 183.0).to_radians(),
+            south,
+            k0a: 0.9996 * A / (1.0 + n) * (1.0 + n2 / 4.0 + n2 * n2 / 64.0),
+            beta: [
+                n / 2.0 - 2.0 / 3.0 * n2 + 37.0 / 96.0 * n3,
+                n2 / 48.0 + n3 / 15.0,
+                17.0 / 480.0 * n3,
+            ],
+            delta: [
+                2.0 * n - 2.0 / 3.0 * n2 - 2.0 * n3,
+                7.0 / 3.0 * n2 - 8.0 / 5.0 * n3,
+                56.0 / 15.0 * n3,
+            ],
+        }
+    }
+
+    /// Easting/northing to (longitude, latitude) in degrees.
+    pub fn inverse(&self, x: f64, y: f64) -> (f64, f64) {
+        let y = if self.south { y - 10_000_000.0 } else { y };
+        let (xi, eta) = (y / self.k0a, (x - 500_000.0) / self.k0a);
+        let (mut xi1, mut eta1) = (xi, eta);
+        for (j, b) in self.beta.iter().enumerate() {
+            let k = 2.0 * (j + 1) as f64;
+            xi1 -= b * (k * xi).sin() * (k * eta).cosh();
+            eta1 -= b * (k * xi).cos() * (k * eta).sinh();
+        }
+        let chi = (xi1.sin() / eta1.cosh()).asin();
+        let mut phi = chi;
+        for (j, d) in self.delta.iter().enumerate() {
+            phi += d * (2.0 * (j + 1) as f64 * chi).sin();
+        }
+        let lam = self.lam0 + eta1.sinh().atan2(xi1.cos());
+        (lam.to_degrees(), phi.to_degrees())
+    }
 }
 
 /// Transverse Mercator forward (Snyder, Map Projections — A Working Manual, eq. 8-9 to 8-10).
@@ -106,6 +191,75 @@ mod tests {
             project(Some(32719), -70.5, -33.4).unwrap(),
             (360505.619896876, 6303362.28812365),
         );
+    }
+
+    // gdaltransform -s_srs EPSG:… -t_srs EPSG:4326. A millimetre is about 9e-9 degrees
+    // of latitude, and more of longitude everywhere off the equator.
+    #[test]
+    fn unproject_matches_proj() {
+        let near = |epsg: u32, xy: (f64, f64), want: (f64, f64)| {
+            let got = unproject(Some(epsg), xy.0, xy.1).unwrap();
+            let mm_lat = (got.1 - want.1).abs() * 111_195_000.0;
+            let mm_lon = (got.0 - want.0).abs() * 111_195_000.0 * want.1.to_radians().cos();
+            assert!(mm_lat < 1.0 && mm_lon < 1.0, "{got:?} != {want:?}");
+        };
+        near(
+            32610,
+            (422130.609387731, 5455798.55979011),
+            (-124.07, 49.25),
+        );
+        near(
+            32610,
+            (384218.621719591, 5453129.23684125),
+            (-124.59, 49.22),
+        );
+        near(32610, (500000.0, 0.0), (-123.0, 0.0));
+        // Outside the zone on both sides, where a wide window reaches.
+        near(
+            32610,
+            (900000.0, 5500000.0),
+            (-117.472076042689, 49.5203350813081),
+        );
+        near(
+            32610,
+            (100000.0, 6000000.0),
+            (-129.104796824722, 53.9929194495159),
+        );
+        near(
+            32610,
+            (1200000.0, 5500000.0),
+            (-113.374547122837, 49.2501148528297),
+        );
+        near(
+            32610,
+            (-200000.0, 5500000.0),
+            (-132.625452877163, 49.2501148528297),
+        );
+        near(
+            32610,
+            (250000.0, 8900000.0),
+            (-135.8914841374, 79.9157750454523),
+        );
+        near(32719, (360505.619896876, 6303362.28812365), (-70.5, -33.4));
+        near(
+            32719,
+            (800000.0, 2000000.0),
+            (-60.3191782146581, -71.9051085565585),
+        );
+        near(
+            26910,
+            (431473.866731839, 5446223.62932247),
+            (-123.94, 49.165),
+        );
+    }
+
+    #[test]
+    fn zones() {
+        assert_eq!(Utm::epsg_for(-124.07, 49.25), 32610);
+        assert_eq!(Utm::epsg_for(-70.5, -33.4), 32719);
+        assert_eq!(Utm::epsg_for(7.6, 46.0), 32632);
+        assert_eq!(Utm::epsg_for(179.9, 10.0), 32660);
+        assert_eq!(Utm::epsg_for(-180.0, 10.0), 32601);
     }
 
     #[test]
