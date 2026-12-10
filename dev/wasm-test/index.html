@@ -28,13 +28,7 @@ buckets. The two local test windows come from <code>tools/make-window.py</code>.
     <option value="barkley-sound">barkley-sound (40 m window)</option>
     <optgroup label="Copernicus" id="places"></optgroup>
   </select></label>
-  <label>Dataset <select id="product">
-    <option value="glo90" selected>GLO-90 (90 m)</option>
-    <option value="glo30">GLO-30 (30 m)</option>
-  </select></label>
-  <label>Window <select id="cells">
-    <option>512</option><option selected>1024</option><option>2048</option>
-  </select> cells of <select id="cell"></select> m</label>
+  <label>Detail <select id="cell"></select></label>
   <label>Sea <select id="seaDepth">
     <option value="">0 (as read)</option><option>-50</option><option>-150</option>
     <option selected>-500</option><option>-2000</option>
@@ -81,33 +75,81 @@ const PLACES = {
 for (const name of Object.keys(PLACES)) {
   document.getElementById("places").append(new Option(name, `cop:${name}`));
 }
-// The cell sizes each dataset has a level for, finest first.
-const CELLS = { glo90: [90, 180, 360], glo30: [30, 60, 120, 240] };
-// The coarsest of them that keeps the window about four camera distances wide.
-const autoCell = (product, distance, cells) =>
-  CELLS[product].toReversed().find((c) => c * cells <= distance * 4) ?? CELLS[product][0];
-function listCells() {
-  const sel = document.getElementById("cell");
-  sel.replaceChildren(new Option("auto", "0"), ...CELLS[document.getElementById("product").value].map((c) => new Option(c)));
+// Every cell size the two datasets have a level for, and which dataset it comes from:
+// GLO-30 holds 30 m and its halvings, GLO-90 holds 90 m and its halvings.
+const DETAIL = [[30, "glo30"], [60, "glo30"], [90, "glo90"], [120, "glo30"], [180, "glo90"],
+  [240, "glo30"], [360, "glo90"]];
+const MAX_CELLS = 2048;
+
+// The square of ground a camera sees: its side in metres, and where its middle is from the
+// camera target (a compass bearing and a distance). Flat ground, a 16:9 picture, and
+// nothing further than three camera distances from the camera, where haze takes over.
+function footprint(heading, pitch, distance, fov = 40) {
+  const [h, p] = [heading, pitch].map((d) => d * Math.PI / 180);
+  const fwd = [Math.sin(h) * Math.cos(p), Math.cos(h) * Math.cos(p), -Math.sin(p)];
+  const eye = fwd.map((f) => -f * distance);
+  const right = [Math.cos(h), -Math.sin(h), 0];
+  const up = [right[1] * fwd[2] - right[2] * fwd[1], right[2] * fwd[0] - right[0] * fwd[2],
+    right[0] * fwd[1] - right[1] * fwd[0]];
+  const t = Math.tan(fov * Math.PI / 360);
+  const far = 3 * distance;
+  let [w, e, s, n] = [Infinity, -Infinity, Infinity, -Infinity];
+  for (const [sx, sy] of [[-t, -t * 9 / 16], [t, -t * 9 / 16], [-t, t * 9 / 16], [t, t * 9 / 16]]) {
+    const d = fwd.map((f, i) => f + right[i] * sx + up[i] * sy);
+    const flat = Math.hypot(d[0], d[1]);
+    // Where the ray meets the ground, or the far limit if it meets it later or never.
+    const reach = d[2] < 0 ? Math.min(eye[2] / -d[2], far / flat) : far / flat;
+    const [x, y] = [eye[0] + d[0] * reach, eye[1] + d[1] * reach];
+    [w, e, s, n] = [Math.min(w, x), Math.max(e, x), Math.min(s, y), Math.max(n, y)];
+  }
+  const [cx, cy] = [(w + e) / 2, (s + n) / 2];
+  return {
+    side: Math.max(e - w, n - s) * 1.05,
+    bearing: Math.atan2(cx, cy) * 180 / Math.PI,
+    ahead: Math.hypot(cx, cy),
+  };
 }
-listCells();
+// Auto is the finest cell size whose biggest window still covers the whole view.
+const autoCell = (side) => (DETAIL.find(([c]) => c * MAX_CELLS >= side) ?? DETAIL.at(-1))[0];
+const km = (m) => `${Math.round(m / 1000)} km`;
+// The Detail list for the chosen place, saying what each choice would cover.
+function listDetail() {
+  const sel = document.getElementById("cell");
+  const was = sel.value || "0";
+  const place = PLACES[document.getElementById("preset").value.slice(4)];
+  sel.disabled = !place;
+  if (!place) return sel.replaceChildren(new Option("as cut (local window)", "0"));
+  const { side } = footprint(place[2], place[3], place[4]);
+  sel.replaceChildren(
+    new Option(`Auto: ${autoCell(side)} m cells, the finest that cover the view (${km(side)})`, "0"),
+    ...DETAIL.map(([c]) => new Option(
+      c * MAX_CELLS >= side
+        ? `${c} m cells: covers the view`
+        : `${c} m cells: covers only ${km(c * MAX_CELLS)} of ${km(side)}`, c)),
+  );
+  sel.value = was;
+}
+listDetail();
 
 let wasmReady = null;
 const masks = {};
-async function copernicus(name, product, cells, cellChoice, seaDepth) {
+async function copernicus(name, cellChoice, seaDepth) {
   const [lon, lat, heading, pitch, distance, date, zone] = PLACES[name];
-  cells = +cells;
-  const cell = +cellChoice || autoCell(product, distance, cells);
+  const view = footprint(heading, pitch, distance);
+  const cell = +cellChoice || autoCell(view.side);
+  const product = DETAIL.find(([c]) => c === cell)[1];
+  const cells = Math.min(MAX_CELLS, Math.max(256, Math.ceil(view.side / cell)));
   await (wasmReady ??= init());
   masks[product] ??= await loadMask(`/data/cop${product.slice(3)}-tiles.bin`);
   const t0 = performance.now();
   const w = await loadWindow(Source, {
-    product, lon, lat, heading, ahead: cells * cell / 4, cells, cell, mask: masks[product],
+    product, lon, lat, heading: view.bearing, ahead: view.ahead, cells, cell, mask: masks[product],
     sea: seaDepth === "" ? undefined : +seaDepth,
   });
-  const info = `Copernicus ${product} window: ${w.cols} × ${w.rows} cells of ${w.cell} m, level ${w.level}, ` +
-    `${w.tiles} tiles, ${w.requests} requests, ${(w.bytes / 1e6).toFixed(1)} MB, ` +
-    `${((performance.now() - t0) / 1000).toFixed(2)} s to fetch, decode and resample`;
+  const covers = cells * cell >= view.side ? "covers the view" : `the view needs ${km(view.side)}`;
+  const info = `${product === "glo30" ? "GLO-30" : "GLO-90"}, ${w.cell} m cells: a ${km(w.cols * w.cell)} window ` +
+    `(${w.cols} × ${w.rows} cells, ${covers}), ${w.tiles} tiles, ${w.requests} requests, ` +
+    `${(w.bytes / 1e6).toFixed(1)} MB, ${((performance.now() - t0) / 1000).toFixed(2)} s to fetch, decode and resample`;
   const scene = `exaggeration = 1.5
 
 [camera]
@@ -160,14 +202,14 @@ async function setUp() {
   return p;
 }
 
-// A Copernicus place is a different DEM for each dataset, window size, cell size and sea
-// depth. Those controls cost a download, so they wait for the Generate button: `chosen` is
-// what was last generated, and the other controls redraw it.
-const DATA_CONTROLS = ["preset", "product", "cells", "cell", "seaDepth"];
+// A Copernicus place is a different DEM for each cell size and sea depth. Those controls
+// cost a download, so they wait for the Generate button: `chosen` is what was last
+// generated, and the other controls redraw it.
+const DATA_CONTROLS = ["preset", "cell", "seaDepth"];
 const choice = () => {
   const name = $("preset").value;
   return name.startsWith("cop:")
-    ? [name, $("product").value, $("cells").value, $("cell").value, $("seaDepth").value].join("|")
+    ? [name, $("cell").value, $("seaDepth").value].join("|")
     : name;
 };
 let chosen = choice();
@@ -272,7 +314,7 @@ async function setTimeFromScene() {
 
 for (const id of ["size", "spp", "workers", "stage", "preview"]) $(id).onchange = run;
 for (const id of DATA_CONTROLS) $(id).addEventListener("change", showPending);
-$("product").addEventListener("change", () => { listCells(); showPending(); });
+$("preset").addEventListener("change", () => { listDetail(); showPending(); });
 $("generate").onclick = async () => {
   const place = chosen.split("|")[0];
   chosen = choice();

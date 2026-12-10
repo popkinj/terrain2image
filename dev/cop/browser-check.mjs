@@ -2,16 +2,16 @@
 // Copernicus place, and save the canvas and the page's log line for each.
 //
 //   python3 tools/dev-serve.py 8013 &
-//   node dev/cop/browser-check.mjs http://127.0.0.1:8013 OUT_DIR [CELLS] [PLACE…]
+//   node dev/cop/browser-check.mjs http://127.0.0.1:8013 OUT_DIR - [PLACE…]
 //
 // Writes OUT_DIR/<place>.png and prints the page's log. Needs google-chrome-stable.
-// PRODUCT=glo30 picks the 30 m dataset (default glo90); CELL=60 a cell size (default auto).
+// CELL=60 picks a cell size in metres (default: the page's Auto).
 import { spawn } from "node:child_process";
 import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
-const [base, out, cells = "1024", ...only] = process.argv.slice(2);
+const [base, out, , ...only] = process.argv.slice(2);
 mkdirSync(out, { recursive: true });
 const port = 9300 + Math.floor(Math.random() * 500);
 const chrome = spawn("google-chrome-stable", [
@@ -61,14 +61,13 @@ try {
   await done();
   const set = (id, value) => js(`(() => { const s = document.getElementById("${id}");
     s.value = ${JSON.stringify(value)}; s.dispatchEvent(new Event("change")); })()`);
-  await set("cells", cells);
-  await set("product", process.env.PRODUCT ?? "glo90");
-  await set("cell", process.env.CELL ?? "0");
+
   const places = await js(`[...document.querySelectorAll("#places option")].map((o) => o.value)`);
   for (const place of places) {
     const name = place.slice(4);
     if (only.length && !only.includes(name)) continue;
     await set("preset", place);
+    await set("cell", process.env.CELL ?? "0");
     const pending = await js(`document.getElementById("pending").textContent`);
     await js(`(() => { document.getElementById("log").textContent = "";
       document.getElementById("generate").click(); })()`);
