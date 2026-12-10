@@ -8,6 +8,12 @@
   fieldset { display: flex; flex-wrap: wrap; gap: .5rem 1.25rem; align-items: center; border: 1px solid #ccc; }
   canvas { display: block; margin-top: 1rem; max-width: 100%; background: #eee; }
   #log { font-family: monospace; white-space: pre; margin-top: .5rem; }
+  fieldset + fieldset { margin-top: .5rem; }
+  #spinner { width: 1rem; height: 1rem; border: 3px solid #ccc; border-top-color: #333;
+    border-radius: 50%; visibility: hidden; }
+  #spinner.on { visibility: visible; animation: spin .8s linear infinite; }
+  @keyframes spin { to { transform: rotate(360deg); } }
+  @media (prefers-reduced-motion: reduce) { #spinner.on { animation: none; border-top-color: #c00; } }
 </style>
 </head>
 <body>
@@ -22,17 +28,24 @@ requests on to the public buckets.</p>
   <label>Preset <select id="preset">
     <option value="day-1320">day-1320 (20 m window)</option>
     <option value="barkley-sound">barkley-sound (40 m window)</option>
-    <optgroup label="Copernicus GLO-90" id="places"></optgroup>
+    <optgroup label="Copernicus" id="places"></optgroup>
+  </select></label>
+  <label>Dataset <select id="product">
+    <option value="glo90" selected>GLO-90 (90 m)</option>
+    <option value="glo30">GLO-30 (30 m)</option>
   </select></label>
   <label>Window <select id="cells">
     <option>512</option><option selected>1024</option><option>2048</option>
-  </select> cells of <select id="cell">
-    <option value="0" selected>auto</option><option>90</option><option>180</option><option>360</option>
-  </select> m</label>
+  </select> cells of <select id="cell"></select> m</label>
   <label>Sea <select id="seaDepth">
     <option value="">0 (as read)</option><option>-50</option><option>-150</option>
     <option selected>-500</option><option>-2000</option>
   </select> m</label>
+  <button id="generate" type="button">Generate</button>
+  <span id="spinner" role="status" aria-label="working"></span>
+  <span id="pending"></span>
+</fieldset>
+<fieldset>
   <label>Size <select id="size">
     <option value="640x360">640 × 360</option>
     <option value="1280x720" selected>1280 × 720</option>
@@ -70,24 +83,31 @@ const PLACES = {
 for (const name of Object.keys(PLACES)) {
   document.getElementById("places").append(new Option(name, `cop:${name}`));
 }
-// The coarsest of 90, 180 and 360 m that keeps the window about four camera distances wide.
-const autoCell = (distance, cells) =>
-  [360, 180, 90].find((c) => c * cells <= distance * 4) ?? 90;
+// The cell sizes each dataset has a level for, finest first.
+const CELLS = { glo90: [90, 180, 360], glo30: [30, 60, 120, 240] };
+// The coarsest of them that keeps the window about four camera distances wide.
+const autoCell = (product, distance, cells) =>
+  CELLS[product].toReversed().find((c) => c * cells <= distance * 4) ?? CELLS[product][0];
+function listCells() {
+  const sel = document.getElementById("cell");
+  sel.replaceChildren(new Option("auto", "0"), ...CELLS[document.getElementById("product").value].map((c) => new Option(c)));
+}
+listCells();
 
 let wasmReady = null;
-let mask = null;
-async function copernicus(name) {
+const masks = {};
+async function copernicus(name, product, cells, cellChoice, seaDepth) {
   const [lon, lat, heading, pitch, distance, date, zone] = PLACES[name];
-  const cells = +$("cells").value;
-  const cell = +$("cell").value || autoCell(distance, cells);
+  cells = +cells;
+  const cell = +cellChoice || autoCell(product, distance, cells);
   await (wasmReady ??= init());
-  mask ??= await loadMask("/data/cop90-tiles.bin");
+  masks[product] ??= await loadMask(`/data/cop${product.slice(3)}-tiles.bin`);
   const t0 = performance.now();
   const w = await loadWindow(Source, {
-    lon, lat, heading, ahead: cells * cell / 4, cells, cell, mask,
-    sea: $("seaDepth").value === "" ? undefined : +$("seaDepth").value,
+    product, lon, lat, heading, ahead: cells * cell / 4, cells, cell, mask: masks[product],
+    sea: seaDepth === "" ? undefined : +seaDepth,
   });
-  const info = `Copernicus window: ${w.cols} × ${w.rows} cells of ${w.cell} m, level ${w.level}, ` +
+  const info = `Copernicus ${product} window: ${w.cols} × ${w.rows} cells of ${w.cell} m, level ${w.level}, ` +
     `${w.tiles} tiles, ${w.requests} requests, ${(w.bytes / 1e6).toFixed(1)} MB, ` +
     `${((performance.now() - t0) / 1000).toFixed(2)} s to fetch, decode and resample`;
   const scene = `exaggeration = 1.5
@@ -139,18 +159,26 @@ async function setUp() {
   return p;
 }
 
-// A Copernicus place is a different DEM for each window size, cell size and sea depth.
-const presetKey = () => {
+// A Copernicus place is a different DEM for each dataset, window size, cell size and sea
+// depth. Those controls cost a download, so they wait for the Generate button: `chosen` is
+// what was last generated, and the other controls redraw it.
+const DATA_CONTROLS = ["preset", "product", "cells", "cell", "seaDepth"];
+const choice = () => {
   const name = $("preset").value;
   return name.startsWith("cop:")
-    ? [name, $("cells").value, $("cell").value, $("seaDepth").value].join("|")
+    ? [name, $("product").value, $("cells").value, $("cell").value, $("seaDepth").value].join("|")
     : name;
 };
+let chosen = choice();
+const presetKey = () => chosen;
+const showPending = () =>
+  ($("pending").textContent = choice() === chosen ? "" : "changed: press Generate");
 const cache = new Map();
 async function preset(name) {
   if (!cache.has(name) && name.startsWith("cop:")) {
     cache.clear(); // one window at a time: they are up to 17 MB each
-    cache.set(name, await copernicus(name.slice(4).split("|")[0]));
+    const [place, ...rest] = name.slice(4).split("|");
+    cache.set(name, await copernicus(place, ...rest));
   }
   if (!cache.has(name)) {
     const get = (ext) => fetch(`data/${name}.${ext}`);
@@ -193,7 +221,18 @@ async function draw(p, spp, w, h) {
   return r;
 }
 
+let running = 0;
 async function run() {
+  running++;
+  $("spinner").classList.add("on");
+  try {
+    await render();
+  } finally {
+    if (--running === 0) $("spinner").classList.remove("on");
+  }
+}
+
+async function render() {
   $("clock").textContent = hhmm(+$("time").value);
   const lines = [];
   const fmt = (label, t) => `${label}: ${(t.ms / 1000).toFixed(2)} s wall (${t.bands} bands, ` +
@@ -225,8 +264,20 @@ async function setTimeFromScene() {
   $("time").value = m ? +m[1] * 60 + +m[2] : 720;
 }
 
-for (const id of ["size", "spp", "workers", "stage", "preview", "cells", "cell", "seaDepth"]) $(id).onchange = run;
-$("preset").onchange = async () => { await setTimeFromScene(); run(); };
+for (const id of ["size", "spp", "workers", "stage", "preview"]) $(id).onchange = run;
+for (const id of DATA_CONTROLS) $(id).addEventListener("change", showPending);
+$("product").addEventListener("change", () => { listCells(); showPending(); });
+$("generate").onclick = async () => {
+  const place = chosen.split("|")[0];
+  chosen = choice();
+  showPending();
+  $("spinner").classList.add("on");
+  try {
+    // A new place starts at its own time of day; a new window of the same place keeps yours.
+    if (chosen.split("|")[0] !== place) await setTimeFromScene();
+  } catch {} // run() reports it
+  run();
+};
 $("time").onchange = run;
 $("time").oninput = () => ($("clock").textContent = hhmm(+$("time").value));
 await setTimeFromScene();

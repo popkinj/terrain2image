@@ -5,6 +5,7 @@
 //   node dev/cop/browser-check.mjs http://127.0.0.1:8013 OUT_DIR [CELLS] [PLACE…]
 //
 // Writes OUT_DIR/<place>.png and prints the page's log. Needs google-chrome-stable.
+// PRODUCT=glo30 picks the 30 m dataset (default glo90); CELL=60 a cell size (default auto).
 import { spawn } from "node:child_process";
 import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -58,15 +59,24 @@ try {
   await send("Page.enable");
   await send("Page.navigate", { url: `${base}/dev/wasm-test/` });
   await done();
-  await js(`(() => { const s = document.getElementById("cells"); s.value = "${cells}"; })()`);
+  const set = (id, value) => js(`(() => { const s = document.getElementById("${id}");
+    s.value = ${JSON.stringify(value)}; s.dispatchEvent(new Event("change")); })()`);
+  await set("cells", cells);
+  await set("product", process.env.PRODUCT ?? "glo90");
+  await set("cell", process.env.CELL ?? "0");
   const places = await js(`[...document.querySelectorAll("#places option")].map((o) => o.value)`);
   for (const place of places) {
     const name = place.slice(4);
     if (only.length && !only.includes(name)) continue;
+    await set("preset", place);
+    const pending = await js(`document.getElementById("pending").textContent`);
     await js(`(() => { document.getElementById("log").textContent = "";
-      const s = document.getElementById("preset"); s.value = ${JSON.stringify(place)};
-      s.dispatchEvent(new Event("change")); })()`);
+      document.getElementById("generate").click(); })()`);
+    const spinning = await js(`document.getElementById("spinner").classList.contains("on")`);
     const log = await done();
+    await sleep(100);
+    const stopped = !(await js(`document.getElementById("spinner").classList.contains("on")`));
+    console.log(`(before Generate: "${pending}"; spinner on while working: ${spinning}, off after: ${stopped})`);
     console.log(`== ${name}\n${log}`);
     const url = await js(`document.getElementById("c").toDataURL("image/png")`);
     writeFileSync(join(out, `${name.replace(/[^A-Za-z]+/g, "-").toLowerCase()}.png`),

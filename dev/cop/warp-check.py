@@ -1,10 +1,10 @@
 #!/usr/bin/env python3
 """Compare a window cut by cop_window with gdalwarp's bilinear warp of the same tiles.
 
-    dev/cop/warp-check.py OUT FACTOR [CACHE]
+    dev/cop/warp-check.py OUT FACTOR [10]
 
 OUT.f32 / OUT.json are from dev/cop/cut.sh with no SEA value (so sea stays 0).
-FACTOR is the level it used (1, 2 or 4). The tiles are mosaicked at that level and
+FACTOR is the level it used (1, 2, 4 or 8). Add 10 for GLO-30 tiles. The tiles are mosaicked at that level and
 warped onto the window's grid with the exact transformer (-et 0) and no kernel
 widening (XSCALE/YSCALE=1), which is plain point-sampled bilinear, as resample.rs does.
 Prints the largest and mean absolute difference in metres.
@@ -19,7 +19,9 @@ from osgeo import gdal, osr
 
 gdal.UseExceptions()
 out, factor = sys.argv[1], int(sys.argv[2])
-cache = Path(sys.argv[3] if len(sys.argv) > 3 else Path(__file__).parent / "../cop-cache")
+cache = Path(__file__).parent / "../cop-cache"
+# 30 for GLO-90 tiles (the default), 10 for GLO-30.
+arcsec = sys.argv[3] if len(sys.argv) > 3 else "30"
 g = json.load(open(out + ".json"))
 ours = np.fromfile(out + ".f32", "<f4").reshape(g["rows"], g["cols"])
 c, n = g["cell"], g["cols"]
@@ -47,7 +49,7 @@ def touches(name):
 
 with tempfile.TemporaryDirectory() as tmp:
     srcs = []
-    for t in sorted(cache.glob("Copernicus_DSM_COG_30_*.tif")):
+    for t in sorted(cache.glob(f"Copernicus_DSM_COG_{arcsec}_*.tif")):
         if not touches(t.name):
             continue
         if factor == 1:
