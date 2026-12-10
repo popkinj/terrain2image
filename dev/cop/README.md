@@ -110,3 +110,28 @@ In Node, the WASM build takes about twice as long as native for both steps.
   - lakes stay flat land at their own height
   - land at exactly 0 m turns to sea
   - land below sea level stays land
+
+## GC: the bare test page on Copernicus (2026-12-10, sol, headless Chrome, 8 workers)
+
+`browser-check.mjs` drove `/dev/wasm-test/` through `tools/dev-serve.py` for six test places,
+1024-cell windows, sea at −500 m. "Place" is fetching, decoding and resampling a new window
+(cold browser cache, tiles from eu-central-1 through the local proxy). The renders are a
+640×360 1-sample preview, then 1280×720 at 4 samples; moving the sun afterwards keeps the
+terrain and takes the same again.
+
+```
+place                      window    level   tiles   requests   MB     place    preview   refine
+Strathcona                 180 m     2       10      20          6.1   4.0 s    0.12 s    1.09 s
+Vancouver Island, wide     360 m     4       16      22          3.0   3.9 s    0.15 s    1.62 s
+Mount Rainier               90 m     1        4       8         15.5   3.8 s    0.14 s    1.40 s
+Valais                     180 m     2        9      18          9.3   4.2 s    0.13 s    1.19 s
+Lofoten (68°N)             180 m     2       10      20          1.8   3.4 s    0.12 s    1.20 s
+Aconcagua (33°S)           180 m     2        9      18          8.3   4.3 s    0.13 s    1.27 s
+```
+
+No page errors. Seen in the pictures:
+
+- Coasts are stepped where a 180 m or 360 m window fills the frame.
+- The built-in land colours top out near 2000 m, so the Alps and the Andes come out almost
+  all white.
+- Lakes are flat patches of land colour.

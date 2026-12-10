@@ -14,13 +14,25 @@
 <p>Developer test page for the WebAssembly build (not the playground), drawn through
 <code>web/js/pool.js</code>. Serve the repository root, e.g.
 <code>python3 -m http.server 8010 --bind 127.0.0.1</code>, and open
-<code>/dev/wasm-test/</code>. Test windows come from <code>tools/make-window.py</code>.</p>
+<code>/dev/wasm-test/</code>. Test windows come from <code>tools/make-window.py</code>.
+The Copernicus places need <code>python3 tools/dev-serve.py</code> instead, which passes tile
+requests on to the public buckets.</p>
 
 <fieldset>
   <label>Preset <select id="preset">
     <option value="day-1320">day-1320 (20 m window)</option>
     <option value="barkley-sound">barkley-sound (40 m window)</option>
+    <optgroup label="Copernicus GLO-90" id="places"></optgroup>
   </select></label>
+  <label>Window <select id="cells">
+    <option>512</option><option selected>1024</option><option>2048</option>
+  </select> cells of <select id="cell">
+    <option value="0" selected>auto</option><option>90</option><option>180</option><option>360</option>
+  </select> m</label>
+  <label>Sea <select id="seaDepth">
+    <option value="">0 (as read)</option><option>-50</option><option>-150</option>
+    <option selected>-500</option><option>-2000</option>
+  </select> m</label>
   <label>Size <select id="size">
     <option value="640x360">640 × 360</option>
     <option value="1280x720" selected>1280 × 720</option>
@@ -42,6 +54,61 @@
 
 <script type="module">
 import { createPool } from "../../web/js/pool.js";
+import { loadMask, loadWindow } from "../../web/js/source.js";
+import init, { Source } from "../../pkg/terrain2image.js";
+
+// Test places for the Copernicus source: lon, lat, heading, pitch, distance (m), and a
+// summer date with the place's UTC offset. Not the playground's presets.
+const PLACES = {
+  "Strathcona, Vancouver Island": [-125.60, 49.65, 200, 30, 60000, "2026-07-15", "-07:00"],
+  "Vancouver Island, wide": [-125.4, 49.6, 222, 50, 260000, "2026-08-28", "-07:00"],
+  "Mount Rainier": [-121.76, 46.85, 160, 28, 45000, "2026-07-15", "-07:00"],
+  "Valais": [7.75, 46.0, 180, 30, 70000, "2026-07-15", "+02:00"],
+  "Lofoten": [14.2, 68.2, 250, 30, 90000, "2026-07-15", "+02:00"],
+  "Aconcagua": [-70.01, -32.65, 250, 28, 60000, "2026-01-15", "-03:00"],
+};
+for (const name of Object.keys(PLACES)) {
+  document.getElementById("places").append(new Option(name, `cop:${name}`));
+}
+// The coarsest of 90, 180 and 360 m that keeps the window about four camera distances wide.
+const autoCell = (distance, cells) =>
+  [360, 180, 90].find((c) => c * cells <= distance * 4) ?? 90;
+
+let wasmReady = null;
+let mask = null;
+async function copernicus(name) {
+  const [lon, lat, heading, pitch, distance, date, zone] = PLACES[name];
+  const cells = +$("cells").value;
+  const cell = +$("cell").value || autoCell(distance, cells);
+  await (wasmReady ??= init());
+  mask ??= await loadMask("/data/cop90-tiles.bin");
+  const t0 = performance.now();
+  const w = await loadWindow(Source, {
+    lon, lat, heading, ahead: cells * cell / 4, cells, cell, mask,
+    sea: $("seaDepth").value === "" ? undefined : +$("seaDepth").value,
+  });
+  const info = `Copernicus window: ${w.cols} × ${w.rows} cells of ${w.cell} m, level ${w.level}, ` +
+    `${w.tiles} tiles, ${w.requests} requests, ${(w.bytes / 1e6).toFixed(1)} MB, ` +
+    `${((performance.now() - t0) / 1000).toFixed(2)} s to fetch, decode and resample`;
+  const scene = `exaggeration = 1.5
+
+[camera]
+target = { lon = ${lon}, lat = ${lat} }
+heading = ${heading}
+pitch = ${pitch}
+distance = ${distance}
+fov = 40
+
+[output]
+width = 1600
+height = 900
+
+[sun]
+time = ${date}T13:00:00${zone}
+`;
+  const { cols, rows, east, north, epsg } = w;
+  return { scene, grid: { cols, rows, cell: w.cell, east, north, epsg, nodata: NaN }, z: w.elevations.buffer, info };
+}
 
 const $ = (id) => document.getElementById(id);
 const cores = navigator.hardwareConcurrency || 4;
@@ -63,16 +130,28 @@ async function setUp() {
     poolSize = n;
     demName = null;
   }
-  const p = await preset($("preset").value);
-  if (demName !== $("preset").value) {
+  const key = presetKey();
+  const p = await preset(key);
+  if (demName !== key) {
     pool.setDem({ ...p.grid, elevations: new Float32Array(p.z) });
-    demName = $("preset").value;
+    demName = key;
   }
   return p;
 }
 
+// A Copernicus place is a different DEM for each window size, cell size and sea depth.
+const presetKey = () => {
+  const name = $("preset").value;
+  return name.startsWith("cop:")
+    ? [name, $("cells").value, $("cell").value, $("seaDepth").value].join("|")
+    : name;
+};
 const cache = new Map();
 async function preset(name) {
+  if (!cache.has(name) && name.startsWith("cop:")) {
+    cache.clear(); // one window at a time: they are up to 17 MB each
+    cache.set(name, await copernicus(name.slice(4).split("|")[0]));
+  }
   if (!cache.has(name)) {
     const get = (ext) => fetch(`data/${name}.${ext}`);
     const scene = await (await get("toml")).text();
@@ -121,6 +200,7 @@ async function run() {
     `setup ${(t.setupMs / 1000).toFixed(2)} s, terrain ${t.rebuilt ? "built" : "kept"})`;
   try {
     const p = await ready();
+    if (p.info) lines.push(p.info);
     const [w, h] = $("size").value.split("x").map(Number);
     const spp = +$("spp").value;
     if ($("preview").checked && spp > 1) {
@@ -140,12 +220,12 @@ async function run() {
 }
 
 async function setTimeFromScene() {
-  const p = await preset($("preset").value);
+  const p = await preset(presetKey());
   const m = p.scene.match(/^time = \d{4}-\d\d-\d\dT(\d\d):(\d\d)/m);
   $("time").value = m ? +m[1] * 60 + +m[2] : 720;
 }
 
-for (const id of ["size", "spp", "workers", "stage", "preview"]) $(id).onchange = run;
+for (const id of ["size", "spp", "workers", "stage", "preview", "cells", "cell", "seaDepth"]) $(id).onchange = run;
 $("preset").onchange = async () => { await setTimeFromScene(); run(); };
 $("time").onchange = run;
 $("time").oninput = () => ($("clock").textContent = hhmm(+$("time").value));
