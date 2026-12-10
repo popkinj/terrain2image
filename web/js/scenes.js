@@ -111,3 +111,15 @@ export function stretchRamp(text, top, from = 650) {
     .map(([z, ...rgb]) => [+z > from ? Math.round(from + (+z - from) * k) : z, ...rgb].join(" "))
     .join("\n") + "\n";
 }
+
+/** The notice that goes with elevation saved from the page: the data licence asks for it. */
+export const ELEVATION_NOTICE = `elevation.tif was produced using Copernicus WorldDEM-30 or WorldDEM-90
+© DLR e.V. 2010-2014 and © Airbus Defence and Space GmbH 2014-2018 provided under
+COPERNICUS by the European Union and ESA; all rights reserved.
+
+The organisations in charge of the Copernicus programme by law or by delegation do
+not incur any liability for any use of the Copernicus WorldDEM-30 or WorldDEM-90.
+
+It is a cut-out of the Copernicus DEM, resampled to a metre grid, with the sea given
+an invented depth. Anyone you pass it to is bound by the same notice.
+`;

@@ -5,7 +5,7 @@ import init, { Source } from "../pkg/terrain2image.js";
 import { createPool } from "./pool.js";
 import { loadMask, loadWindow } from "./source.js";
 import { stillCovers, windowFor } from "./view.js";
-import { LOOKS, PLACES, STAGES, sceneFor, solarZone, stretchRamp } from "./scenes.js";
+import { ELEVATION_NOTICE, LOOKS, PLACES, STAGES, sceneFor, solarZone, stretchRamp } from "./scenes.js";
 import { geotiff, zip } from "./export.js";
 
 const SAY = {
@@ -303,6 +303,7 @@ function sceneArchive() {
     { name: "land.txt", data: shown.colours.land },
     { name: "sea.txt", data: shown.colours.sea },
     { name: "elevation.tif", data: geotiff(loaded) },
+    { name: "NOTICE.txt", data: ELEVATION_NOTICE },
   ]);
 }
 
