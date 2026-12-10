@@ -16,6 +16,8 @@ These scripts check that reader against GDAL, offline, from tiles kept in the gi
   through the WASM `Source`, slicing byte ranges as the page will, and compares it with `OUT.f32`.
   Needs `dev/ga/pkg-node` (`wasm-pack build --target nodejs --out-dir dev/ga/pkg-node
   --no-default-features --features wasm`).
+- `fetch-check.mjs BASE MASK.bin LON LAT HEADING AHEAD CELLS CELL OUT [SEA]` runs the page's own
+  fetch code (`web/js/source.js`) in Node against `tools/dev-serve.py` and compares with `OUT.f32`.
 - `to-tif.py OUT` makes `OUT.tif` from a window, so the command line can render it.
 
 ## Results (2026-12-10, sol, GDAL 3.13)
@@ -62,6 +64,19 @@ different widths; continuity across 50°N is covered by a unit test in `cop.rs` 
 Same windows through `wasm-check.mjs`: identical, or 3 cells in a million different by at most
 0.00006 m (the two builds use different sin/cos/sinh code, which now and then tips an elevation
 to the next float32).
+
+### Through the dev proxy
+
+`fetch-check.mjs` against `tools/dev-serve.py` (real range requests to the public buckets, from
+sol): the windows match native to 0.00006 m.
+
+```
+view                         window               requests   MB      cold     again (headers kept)
+Vancouver Island, 222        1024 cells of 180 m  14          4.7    3.7 s    2.4 s
+Valais, 180                  1024 cells of 90 m    8         15.5    3.2 s    2.3 s
+```
+
+Node keeps no HTTP cache, so "again" still downloads every block; a browser won't.
 
 ### What a view costs
 
