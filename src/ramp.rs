@@ -8,6 +8,7 @@ use crate::vec3::{V3, v3};
 use anyhow::{Context, Result, bail};
 use std::path::Path;
 
+#[derive(Clone)]
 pub struct Ramp {
     /// (elevation, sRGB 0–255), sorted by elevation.
     stops: Vec<(f64, V3)>,

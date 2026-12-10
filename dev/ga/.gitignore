@@ -1,0 +1,9 @@
+# Scratch outputs of the GA harness; regenerate them, never commit them.
+win/
+cmp/
+pkg-node/
+before/
+after/
+final/
+terrain2image-*
+*.jsonl

@@ -1,0 +1,3 @@
+# Test windows cut from local DEMs by tools/make-window.py; not for the repository.
+*
+!.gitignore

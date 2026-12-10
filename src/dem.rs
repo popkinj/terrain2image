@@ -3,11 +3,18 @@
 //! Only what the renderer needs: the elevations, the (north-up, square) cell size,
 //! where the grid sits in its projected CRS, and the CRS's EPSG code if it has one.
 
-use anyhow::{Context, Result, bail};
+#[cfg(feature = "cli")]
+use anyhow::Context;
+use anyhow::{Result, bail};
+#[cfg(feature = "cli")]
 use std::fs::File;
+#[cfg(feature = "cli")]
 use std::io::BufReader;
+#[cfg(feature = "cli")]
 use std::path::Path;
+#[cfg(feature = "cli")]
 use tiff::decoder::{Decoder, DecodingResult, Limits};
+#[cfg(feature = "cli")]
 use tiff::tags::Tag;
 
 pub struct Dem {
@@ -22,13 +29,17 @@ pub struct Dem {
     pub epsg: Option<u32>,
 }
 
+#[cfg(feature = "cli")]
 const GT_RASTER_TYPE: u16 = 1025;
+#[cfg(feature = "cli")]
 const PROJECTED_CS_TYPE: u16 = 3072;
+#[cfg(feature = "cli")]
 const PIXEL_IS_POINT: u16 = 2;
 
 impl Dem {
     /// Read `path`. Nodata cells (the GDAL_NODATA value, non-finite or absurd values)
     /// are replaced with `fill`, or with the lowest valid elevation when `fill` is None.
+    #[cfg(feature = "cli")]
     pub fn open(path: &Path, fill: Option<f32>) -> Result<Dem> {
         let file = File::open(path).with_context(|| format!("opening {}", path.display()))?;
         let mut tif = Decoder::new(BufReader::new(file))
@@ -109,20 +120,8 @@ impl Dem {
             );
         }
 
-        let invalid = |z: f32| {
-            !z.is_finite() || z.abs() > 1e5 || nodata.is_some_and(|nd| (z as f64 - nd).abs() < 1e-3)
-        };
-        let lowest = data
-            .iter()
-            .copied()
-            .filter(|&z| !invalid(z))
-            .fold(f32::INFINITY, f32::min);
-        if !lowest.is_finite() {
+        if !fill_nodata(&mut data, nodata, fill) {
             bail!("{} has no valid elevations", path.display());
-        }
-        let fill = fill.unwrap_or(lowest);
-        for z in data.iter_mut().filter(|z| invalid(**z)) {
-            *z = fill;
         }
 
         Ok(Dem {
@@ -130,6 +129,46 @@ impl Dem {
             height,
             data,
             cell: sx,
+            origin,
+            epsg,
+        })
+    }
+
+    /// A DEM from elevations already in memory: row-major, row 0 the northern edge,
+    /// square cells of `cell` metres, `origin` the easting and northing of the centre of
+    /// cell (0, 0). Nodata cells are filled as `open` fills them.
+    #[allow(clippy::too_many_arguments)]
+    pub fn from_grid(
+        width: usize,
+        height: usize,
+        mut data: Vec<f32>,
+        cell: f64,
+        origin: (f64, f64),
+        epsg: Option<u32>,
+        nodata: Option<f64>,
+        fill: Option<f32>,
+    ) -> Result<Dem> {
+        if width < 2 || height < 2 {
+            bail!("a DEM needs at least 2 x 2 cells, not {width} x {height}");
+        }
+        if data.len() != width * height {
+            bail!(
+                "{} elevations for a {width} x {height} grid, which needs {}",
+                data.len(),
+                width * height
+            );
+        }
+        if !(cell > 0.0 && cell.is_finite()) {
+            bail!("the cell size must be a positive number of metres, not {cell}");
+        }
+        if !fill_nodata(&mut data, nodata, fill) {
+            bail!("the DEM has no valid elevations");
+        }
+        Ok(Dem {
+            width,
+            height,
+            data,
+            cell,
             origin,
             epsg,
         })
@@ -177,4 +216,25 @@ impl Dem {
             epsg: None,
         }
     }
+}
+
+/// Replace nodata cells (the nodata value, non-finite or absurd values) with `fill`, or with
+/// the lowest valid elevation when `fill` is None. False if there are no valid elevations.
+fn fill_nodata(data: &mut [f32], nodata: Option<f64>, fill: Option<f32>) -> bool {
+    let invalid = |z: f32| {
+        !z.is_finite() || z.abs() > 1e5 || nodata.is_some_and(|nd| (z as f64 - nd).abs() < 1e-3)
+    };
+    let lowest = data
+        .iter()
+        .copied()
+        .filter(|&z| !invalid(z))
+        .fold(f32::INFINITY, f32::min);
+    if !lowest.is_finite() {
+        return false;
+    }
+    let fill = fill.unwrap_or(lowest);
+    for z in data.iter_mut().filter(|z| invalid(**z)) {
+        *z = fill;
+    }
+    true
 }

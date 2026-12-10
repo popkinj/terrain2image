@@ -10,14 +10,33 @@ repository = "https://github.com/popkinj/terrain2image"
 keywords = ["gis", "dem", "terrain", "bathymetry", "rendering"]
 categories = ["science::geo", "rendering", "command-line-utilities"]
 
+[lib]
+path = "src/lib.rs"
+# rlib for the CLI; cdylib for the WebAssembly build (wasm-pack).
+crate-type = ["rlib", "cdylib"]
+
+[[bin]]
+name = "terrain2image"
+path = "src/main.rs"
+required-features = ["cli"]
+
+[features]
+default = ["cli"]
+# The command-line program: reads GeoTIFFs, writes PNGs, renders on every core.
+cli = ["dep:clap", "dep:image", "dep:rayon", "dep:tiff"]
+# The browser build: wasm-pack build --target web --no-default-features --features wasm
+wasm = ["dep:wasm-bindgen", "dep:console_error_panic_hook"]
+
 [dependencies]
 anyhow = "1"
-clap = { version = "4", features = ["derive"] }
-image = { version = "0.25", default-features = false, features = ["png"] }
-rayon = "1"
 serde = { version = "1", features = ["derive"] }
-tiff = "0.11"
 toml = "1"
+clap = { version = "4", features = ["derive"], optional = true }
+image = { version = "0.25", default-features = false, features = ["png"], optional = true }
+rayon = { version = "1", optional = true }
+tiff = { version = "0.11", optional = true }
+wasm-bindgen = { version = "0.2", optional = true }
+console_error_panic_hook = { version = "0.1", optional = true }
 
 [profile.release]
 lto = "thin"

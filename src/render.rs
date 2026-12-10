@@ -12,13 +12,17 @@ use crate::scene::{Encoding, Scene, Tonemap};
 use crate::sun::Position;
 use crate::terrain::{Ray, Terrain};
 use crate::vec3::{V3, v3};
+#[cfg(feature = "cli")]
 use rayon::prelude::*;
+#[cfg(feature = "cli")]
 use std::io::IsTerminal;
+#[cfg(feature = "cli")]
 use std::sync::atomic::{AtomicUsize, Ordering};
 
 /// The layers of the image, in the order they are added. Rendering "up to" a stage
 /// leaves out everything after it.
-#[derive(Clone, Copy, PartialEq, PartialOrd, Debug, clap::ValueEnum)]
+#[derive(Clone, Copy, PartialEq, PartialOrd, Debug)]
+#[cfg_attr(feature = "cli", derive(clap::ValueEnum))]
 pub enum Stage {
     /// Elevation colours only, unlit; the sea is drained to show its floor.
     Colour,
@@ -32,6 +36,23 @@ pub enum Stage {
     Water,
     /// Plus haze.
     Haze,
+}
+
+impl std::str::FromStr for Stage {
+    type Err = anyhow::Error;
+
+    /// The same names the command line takes for `--stage`.
+    fn from_str(s: &str) -> anyhow::Result<Stage> {
+        Ok(match s {
+            "colour" => Stage::Colour,
+            "sun" => Stage::Sun,
+            "shadows" => Stage::Shadows,
+            "sky" => Stage::Sky,
+            "water" => Stage::Water,
+            "haze" => Stage::Haze,
+            _ => anyhow::bail!("no stage {s:?}; expected colour, sun, shadows, sky, water or haze"),
+        })
+    }
 }
 
 pub struct Renderer<'a> {
@@ -89,31 +110,14 @@ impl<'a> Renderer<'a> {
     }
 
     /// Render every pixel (in parallel, a row at a time) to linear RGB.
+    #[cfg(feature = "cli")]
     pub fn render(&self) -> Vec<V3> {
         let (w, h) = (self.view.width as usize, self.view.height as usize);
-        let spp = self.scene.output.spp.max(1);
-        let grid = (spp as f64).sqrt().ceil() as u32;
         let done = AtomicUsize::new(0);
         let progress = std::io::stderr().is_terminal();
         let mut img = vec![V3::ZERO; w * h];
         img.par_chunks_mut(w).enumerate().for_each(|(y, row)| {
-            for (x, px) in row.iter_mut().enumerate() {
-                let mut rng = Rng::new(self.scene.output.seed, (y * w + x) as u64);
-                let mut sum = V3::ZERO;
-                for s in 0..spp {
-                    // Jittered (stratified) positions inside the pixel.
-                    let (sx, sy) = if spp == 1 {
-                        (0.5, 0.5)
-                    } else {
-                        (
-                            ((s % grid) as f64 + rng.f()) / grid as f64,
-                            ((s / grid) as f64 + rng.f()) / grid as f64,
-                        )
-                    };
-                    sum += self.trace(self.view.ray(x as f64 + sx, y as f64 + sy), &mut rng);
-                }
-                *px = sum / spp as f64;
-            }
+            self.render_row(y, row);
             let n = done.fetch_add(1, Ordering::Relaxed) + 1;
             if progress && n % (h / 100).max(1) == 0 {
                 eprint!("\r  {:3.0}%", 100.0 * n as f64 / h as f64);
@@ -123,6 +127,44 @@ impl<'a> Renderer<'a> {
             eprint!("\r      \r");
         }
         img
+    }
+
+    /// Render rows `y0..y1`, one after another, to linear RGB: the same pixels `render`
+    /// gives for those rows. The browser build shares a picture out this way, a band of
+    /// rows to each worker.
+    pub fn render_rows(&self, y0: u32, y1: u32) -> Vec<V3> {
+        let w = self.view.width as usize;
+        let y1 = y1.min(self.view.height);
+        let mut img = vec![V3::ZERO; w * y1.saturating_sub(y0) as usize];
+        for (i, row) in img.chunks_mut(w).enumerate() {
+            self.render_row(y0 as usize + i, row);
+        }
+        img
+    }
+
+    /// One row of pixels. Each pixel seeds its own random numbers from where it sits in
+    /// the whole picture, so it comes out the same whichever thread or worker draws it.
+    fn render_row(&self, y: usize, row: &mut [V3]) {
+        let w = self.view.width as usize;
+        let spp = self.scene.output.spp.max(1);
+        let grid = (spp as f64).sqrt().ceil() as u32;
+        for (x, px) in row.iter_mut().enumerate() {
+            let mut rng = Rng::new(self.scene.output.seed, (y * w + x) as u64);
+            let mut sum = V3::ZERO;
+            for s in 0..spp {
+                // Jittered (stratified) positions inside the pixel.
+                let (sx, sy) = if spp == 1 {
+                    (0.5, 0.5)
+                } else {
+                    (
+                        ((s % grid) as f64 + rng.f()) / grid as f64,
+                        ((s / grid) as f64 + rng.f()) / grid as f64,
+                    )
+                };
+                sum += self.trace(self.view.ray(x as f64 + sx, y as f64 + sy), &mut rng);
+            }
+            *px = sum / spp as f64;
+        }
     }
 
     /// Light arriving back along a camera ray.
@@ -402,10 +444,16 @@ impl<'a> Renderer<'a> {
 /// 8-bit values with a little noise added first, so gentle gradients like open water
 /// and sky don't break into visible bands at each step of 1/255.
 pub fn dither8(v: &[f64], seed: u64) -> Vec<u8> {
+    dither8_from(v, seed, 0)
+}
+
+/// `dither8` for a run of values that starts `offset` values into the whole picture, so a
+/// band of rows dithers exactly as the same rows do in a full render.
+pub fn dither8_from(v: &[f64], seed: u64, offset: usize) -> Vec<u8> {
     v.iter()
         .enumerate()
         .map(|(i, c)| {
-            let mut r = Rng::new(seed, i as u64);
+            let mut r = Rng::new(seed, (offset + i) as u64);
             let noise = r.f() - r.f(); // triangular, -1 to 1
             (c * 255.0 + noise).round().clamp(0.0, 255.0) as u8
         })

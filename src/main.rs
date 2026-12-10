@@ -1,28 +1,12 @@
 //! terrain2image: render an oblique, sun-lit, elevation-coloured view of a DEM,
 //! sea floor and all. See README.md for the scene file.
 
-mod camera;
-mod dem;
-mod geo;
-mod ramp;
-mod render;
-mod scene;
-mod sun;
-mod terrain;
-mod vec3;
-
 use anyhow::{Context, Result};
 use clap::Parser;
 use std::path::PathBuf;
 use std::time::Instant;
 
-use crate::{
-    camera::View, dem::Dem, ramp::Ramp, render::Renderer, render::Stage, scene::Scene,
-    terrain::Terrain,
-};
-
-const LAND: &str = include_str!("../ramps/land.txt");
-const SEA: &str = include_str!("../ramps/sea.txt");
+use terrain2image::{Job, LAND, SEA, dem::Dem, ramp::Ramp, render, render::Stage, scene::Scene};
 
 #[derive(Parser)]
 #[command(
@@ -70,7 +54,12 @@ fn main() -> Result<()> {
 
     // Make the output's folder if it is missing (the scenes write to out/, which is not in the
     // repository). Before rendering, so a path that can't be written fails at once.
-    if let Some(dir) = scene.output.path.parent().filter(|d| !d.as_os_str().is_empty()) {
+    if let Some(dir) = scene
+        .output
+        .path
+        .parent()
+        .filter(|d| !d.as_os_str().is_empty())
+    {
         std::fs::create_dir_all(dir).with_context(|| format!("creating {}", dir.display()))?;
     }
 
@@ -84,17 +73,6 @@ fn main() -> Result<()> {
         dem.height,
         dem.cell
     );
-    let sun = sun::resolve(&scene.sun, scene.camera.target, dem.epsg)?;
-    let (dw, dh) = (dem.width, dem.height);
-    let mut terrain = Terrain::new(dem, scene.exaggeration);
-
-    let width = scene.output.width;
-    let height = match scene.output.height {
-        0 if scene.camera.ortho => (width as f64 * dh as f64 / dw as f64).round() as u32,
-        0 => width * 2 / 3,
-        h => h,
-    };
-    let view = View::new(&scene, &mut terrain, width, height)?;
     let ramp = |p: &Option<PathBuf>, builtin: &str| -> Result<Ramp> {
         let r = match p {
             Some(p) => Ramp::load(p)?,
@@ -103,10 +81,14 @@ fn main() -> Result<()> {
         Ok(if scene.ramps.linear { r.linear() } else { r })
     };
     let (land, sea) = (ramp(&scene.ramps.land, LAND)?, ramp(&scene.ramps.sea, SEA)?);
-    let eye = view.eye;
-    let r = Renderer::new(&terrain, &scene, view, land, sea, &sun, args.stage);
+    let job = Job::new(scene, dem, land, sea)?;
+    let (scene, view, sun) = (&job.scene, &job.view, &job.sun);
+    let (width, height) = (view.width, view.height);
+    let r = job.renderer(args.stage);
     if !scene.camera.ortho {
-        let (e, n) = (eye.x + terrain.dem.origin.0, eye.y + terrain.dem.origin.1);
+        let eye = view.eye;
+        let origin = job.terrain.dem.origin;
+        let (e, n) = (eye.x + origin.0, eye.y + origin.1);
         eprintln!(
             "camera at {e:.0} E, {n:.0} N, {:.0} m up; {width} x {height}, {} spp",
             eye.z / scene.exaggeration,

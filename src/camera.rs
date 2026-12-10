@@ -6,6 +6,7 @@ use crate::terrain::{Ray, Terrain};
 use crate::vec3::{V3, v3};
 use anyhow::{Result, bail};
 
+#[derive(Clone)]
 pub struct View {
     pub width: u32,
     pub height: u32,

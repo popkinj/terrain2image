@@ -286,12 +286,17 @@ impl Default for Haze {
 }
 
 impl Scene {
+    /// Parse a scene from its TOML text. Paths in it are left as written, and `dem` may be
+    /// empty (the browser build hands the elevations over itself).
+    pub fn parse(text: &str) -> Result<Scene> {
+        Ok(toml::from_str(text)?)
+    }
+
     /// Read a scene file; relative paths inside it are relative to the file.
     pub fn load(path: &Path) -> Result<Scene> {
         let text =
             std::fs::read_to_string(path).with_context(|| format!("reading {}", path.display()))?;
-        let mut s: Scene =
-            toml::from_str(&text).with_context(|| format!("in {}", path.display()))?;
+        let mut s = Scene::parse(&text).with_context(|| format!("in {}", path.display()))?;
         if s.dem.as_os_str().is_empty() {
             bail!(
                 "{} needs a line like: dem = \"elevation.tif\"",

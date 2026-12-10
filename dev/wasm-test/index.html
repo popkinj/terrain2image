@@ -1,0 +1,147 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>terrain2image WASM test (dev only)</title>
+<style>
+  body { font: 14px system-ui, sans-serif; margin: 1rem; }
+  fieldset { display: flex; flex-wrap: wrap; gap: .5rem 1.25rem; align-items: center; border: 1px solid #ccc; }
+  canvas { display: block; margin-top: 1rem; max-width: 100%; background: #eee; }
+  #log { font-family: monospace; white-space: pre; margin-top: .5rem; }
+</style>
+</head>
+<body>
+<p>Developer test page for the WebAssembly build (not the playground). Serve the repository
+root, e.g. <code>python3 -m http.server 8010</code>, and open
+<code>/dev/wasm-test/</code>. Test windows come from <code>tools/make-window.py</code>.</p>
+
+<fieldset>
+  <label>Preset <select id="preset">
+    <option value="day-1320">day-1320 (20 m window)</option>
+    <option value="barkley-sound">barkley-sound (40 m window)</option>
+  </select></label>
+  <label>Size <select id="size">
+    <option value="640x360">640 × 360</option>
+    <option value="1280x720" selected>1280 × 720</option>
+    <option value="1600x900">1600 × 900</option>
+  </select></label>
+  <label>Samples <select id="spp">
+    <option>1</option><option selected>4</option><option>16</option>
+  </select></label>
+  <label>Workers <select id="workers"></select></label>
+  <label>Stage <select id="stage">
+    <option>colour</option><option>sun</option><option>shadows</option>
+    <option>sky</option><option>water</option><option selected>haze</option>
+  </select></label>
+  <label><input type="checkbox" id="preview" checked> 1-sample preview first</label>
+  <label>Time <input type="range" id="time" min="240" max="1320" step="5"> <span id="clock"></span></label>
+</fieldset>
+<canvas id="c"></canvas>
+<div id="log"></div>
+
+<script type="module">
+const $ = (id) => document.getElementById(id);
+const cores = navigator.hardwareConcurrency || 4;
+for (const n of [1, 2, 4, 8, 16].filter((n) => n <= Math.max(cores, 4))) {
+  $("workers").add(new Option(n, n, false, n === Math.min(4, cores)));
+}
+const pool = [];
+const worker = (i) =>
+  (pool[i] ??= new Worker(new URL("worker.js", import.meta.url), { type: "module" }));
+
+const cache = new Map();
+async function preset(name) {
+  if (!cache.has(name)) {
+    const get = (ext) => fetch(`data/${name}.${ext}`);
+    const scene = await (await get("toml")).text();
+    const grid = await (await get("json")).json();
+    const z = await (await get("f32")).arrayBuffer();
+    const ramp = async (key) => {
+      const m = scene.match(new RegExp(`^${key} = "([^"]+)"`, "m"));
+      return m ? (await fetch(`../../ramps/${m[1]}`)).text() : undefined;
+    };
+    cache.set(name, { scene, grid, z, land: await ramp("land"), sea: await ramp("sea") });
+  }
+  return cache.get(name);
+}
+
+const hhmm = (m) => `${String(Math.floor(m / 60)).padStart(2, "0")}:${String(m % 60).padStart(2, "0")}`;
+function withTime(scene, minutes) {
+  return scene.replace(/^time = (\d{4}-\d\d-\d\d)T\d\d:\d\d:\d\d/m, (_, d) => `time = ${d}T${hhmm(minutes)}:00`);
+}
+
+let job = 0;
+async function draw(spp, w, h, id) {
+  const p = await preset($("preset").value);
+  const n = +$("workers").value;
+  const scene = withTime(p.scene, +$("time").value);
+  const step = Math.ceil(h / n);
+  const t0 = performance.now();
+  const parts = await Promise.all(
+    Array.from({ length: Math.ceil(h / step) }, (_, i) => new Promise((ok, fail) => {
+      const wk = worker(i);
+      // A worker answers in order, so skip any answer left over from an older render.
+      wk.onmessage = ({ data }) => {
+        if (data.id !== id) return;
+        data.error ? fail(new Error(data.error)) : ok(data);
+      };
+      const z = p.z.slice(0);
+      wk.postMessage({
+        id, scene, grid: p.grid, z, land: p.land, sea: p.sea,
+        width: w, height: h, spp, stage: $("stage").value,
+        y0: i * step, y1: Math.min(h, (i + 1) * step),
+      }, [z]);
+    })),
+  );
+  if (id !== job) return null;
+  const c = $("c");
+  [c.width, c.height] = [w, h];
+  const ctx = c.getContext("2d");
+  for (const b of parts) {
+    ctx.putImageData(new ImageData(new Uint8ClampedArray(b.px), w, b.y1 - b.y0), 0, b.y0);
+  }
+  return {
+    wall: (performance.now() - t0) / 1000,
+    setup: Math.max(...parts.map((b) => b.setup)) / 1000,
+    band: Math.max(...parts.map((b) => b.render)) / 1000,
+  };
+}
+
+async function run() {
+  const id = ++job;
+  const [w, h] = $("size").value.split("x").map(Number);
+  const spp = +$("spp").value;
+  $("clock").textContent = hhmm(+$("time").value);
+  const lines = [];
+  const fmt = (label, t) => `${label}: ${t.wall.toFixed(2)} s wall (setup ${t.setup.toFixed(2)} s, slowest band ${t.band.toFixed(2)} s)`;
+  try {
+    if ($("preview").checked && spp > 1) {
+      const t = await draw(1, Math.round(w / 2), Math.round(h / 2), id);
+      if (!t) return;
+      lines.push(fmt(`preview ${Math.round(w / 2)}×${Math.round(h / 2)}, 1 spp`, t));
+      $("log").textContent = lines.join("\n");
+    }
+    const t = await draw(spp, w, h, id);
+    if (!t) return;
+    lines.push(fmt(`full ${w}×${h}, ${spp} spp, ${$("workers").value} workers`, t));
+  } catch (e) {
+    lines.push(`error: ${e.message}`);
+  }
+  $("log").textContent = lines.join("\n");
+}
+
+async function setTimeFromScene() {
+  const p = await preset($("preset").value);
+  const m = p.scene.match(/^time = \d{4}-\d\d-\d\dT(\d\d):(\d\d)/m);
+  $("time").value = m ? +m[1] * 60 + +m[2] : 720;
+}
+
+for (const id of ["size", "spp", "workers", "stage", "preview"]) $(id).onchange = run;
+$("preset").onchange = async () => { await setTimeFromScene(); run(); };
+$("time").onchange = run;
+$("time").oninput = () => ($("clock").textContent = hhmm(+$("time").value));
+await setTimeFromScene();
+run();
+</script>
+</body>
+</html>
