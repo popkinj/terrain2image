@@ -152,7 +152,8 @@ impl Source {
 
     /// The window's elevations in metres, row-major from the north-west cell. The
     /// source has no sea floor, so sea cells are given the elevation `sea` (a depth,
-    /// so negative); leave it out to keep them at 0.
+    /// so negative), easing up to the shore over the last cell so the waterline runs
+    /// smoothly; leave it out to keep them at 0.
     pub fn elevations(&self, sea: Option<f32>) -> Result<Vec<f32>, JsError> {
         self.window.fill(&self.mosaic, sea).map_err(js)
     }

@@ -105,8 +105,14 @@ In Node, the WASM build takes about twice as long as native for both steps.
   85–90° is taken to be a tenth of the full width and has not been seen.
 - Headers are under 2 KB. The level-4 block starts at byte 926, so one request for the first
   300 KB or so would bring the header and level 4 together. Not done yet.
-- Sea reads exactly 0.0. With a SEA value, a cell becomes sea only when all four samples
-  around it are 0.0 (or their tile doesn't exist). So:
+- Sea reads exactly 0.0. The renderer draws water where the ground is below the water level,
+  and ground at exactly 0 isn't, so sea cells have to be pushed down. With a SEA value, a cell
+  becomes sea only when all four samples around it are 0.0 (or their tile doesn't exist).
+  Sea cells next to land go as far down as that land is high (1 m to SEA), the rest go to SEA.
+  Mirroring the land puts the waterline about half-way between the last land cell and the
+  first sea cell instead of hard against the land cells, which is what took the steps out of
+  the shoreline (2026-12-10). With a murky `[water] clarity` the sea is one colour, apart from
+  a pale fringe under a cell wide. So:
   - lakes stay flat land at their own height
   - land at exactly 0 m turns to sea
   - land below sea level stays land

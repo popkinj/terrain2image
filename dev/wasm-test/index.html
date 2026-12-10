@@ -125,6 +125,9 @@ height = 900
 
 [sun]
 time = ${date}T13:00:00${zone}
+
+[water]
+clarity = [1, 2, 3]   # murky: the invented sea floor never shows, so the sea is one colour
 `;
   const { cols, rows, east, north, epsg } = w;
   return { scene, grid: { cols, rows, cell: w.cell, east, north, epsg, nodata: NaN }, z: w.elevations.buffer, info };

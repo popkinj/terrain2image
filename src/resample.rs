@@ -111,21 +111,55 @@ impl Window {
 
     /// The window's elevations from a mosaic, row-major from the north-west cell.
     ///
-    /// The source has no sea floor: sea reads exactly 0. With `sea` given, every cell
-    /// whose surrounding samples are all sea is set to that elevation instead (a depth,
-    /// so negative), which is what makes the renderer draw it as open water.
+    /// The source has no sea floor: sea reads exactly 0. With `sea` given (a depth, so
+    /// negative), every cell whose surrounding samples are all sea is pushed below the
+    /// water instead, which is what makes the renderer draw it as open water:
+    /// - Sea cells that touch land go as far below the water as that land stands above
+    ///   it (at least a metre, at most `sea`). The ground then crosses the waterline
+    ///   about half-way between the two, wherever that falls, so the shore runs smoothly
+    ///   between cells instead of stepping along their edges.
+    /// - Every other sea cell is set to `sea`.
     pub fn fill(&self, mosaic: &Mosaic, sea: Option<f32>) -> Result<Vec<f32>> {
-        let mut out = Vec::with_capacity(self.cells * self.cells);
-        for row in 0..self.cells {
-            for col in 0..self.cells {
+        let n = self.cells;
+        let mut out = Vec::with_capacity(n * n);
+        let mut is_sea = vec![false; if sea.is_some() { n * n } else { 0 }];
+        for row in 0..n {
+            for col in 0..n {
                 let (lon, lat) = self.lonlat(col, row);
-                let Some((z, is_sea)) = mosaic.sample(lon, lat) else {
+                let Some((z, all_sea)) = mosaic.sample(lon, lat) else {
                     bail!("the elevation tile for {lon:.4}, {lat:.4} was never loaded");
                 };
-                out.push(match sea {
-                    Some(depth) if is_sea => depth,
-                    _ => z,
-                });
+                if all_sea && sea.is_some() {
+                    is_sea[row * n + col] = true;
+                }
+                out.push(z);
+            }
+        }
+        let Some(depth) = sea else {
+            return Ok(out);
+        };
+        let deepest = depth.min(-1.0);
+        let land = out.clone();
+        for row in 0..n {
+            for col in 0..n {
+                if !is_sea[row * n + col] {
+                    continue;
+                }
+                // The land among the eight cells around this one.
+                let (mut sum, mut count) = (0.0f32, 0u32);
+                for r in row.saturating_sub(1)..=(row + 1).min(n - 1) {
+                    for c in col.saturating_sub(1)..=(col + 1).min(n - 1) {
+                        if !is_sea[r * n + c] {
+                            sum += land[r * n + c];
+                            count += 1;
+                        }
+                    }
+                }
+                out[row * n + col] = if count == 0 {
+                    depth
+                } else {
+                    (-sum / count as f32).clamp(deepest, -1.0)
+                };
             }
         }
         Ok(out)
@@ -177,6 +211,41 @@ mod tests {
             b.west < 180.0 && b.east > 180.0 && b.east - b.west < 3.0,
             "{b:?}"
         );
+    }
+
+    /// Land 80 m high east of 124°W and no tile (open sea) west of it.
+    #[test]
+    fn sea_is_deep_and_the_shore_mirrors_the_land() {
+        let w = Window::around(-124.0, 49.5, 0.0, 0.0, 64, 90.0).unwrap();
+        let mut m = Mosaic::new(crate::cop::Product::Glo90, 1, w.bounds()).unwrap();
+        assert_eq!(m.tiles(), [(49, -125), (49, -124)]);
+        m.set_absent(49, -125).unwrap();
+        m.set_flat(49, -124, 80.0);
+
+        let raw = w.fill(&m, None).unwrap();
+        assert!(raw.iter().all(|&z| (0.0..=80.0).contains(&z)));
+
+        let z = w.fill(&m, Some(-500.0)).unwrap();
+        for row in z.chunks_exact(64) {
+            assert_eq!(row[0], -500.0);
+            assert_eq!(row[63], 80.0);
+            // Going east: deep sea, a shore cell or two (the coast isn't quite along
+            // the grid), then land.
+            let shore = row.iter().filter(|&&v| v < 0.0 && v > -500.0).count();
+            assert!((1..=2).contains(&shore), "{row:?}");
+            assert!(
+                row.iter()
+                    .all(|&v| v == -500.0 || (-80.0..=-1.0).contains(&v) || v >= 0.0)
+            );
+            let first_land = row.iter().position(|&v| v >= 0.0).unwrap();
+            assert!(row[..first_land].iter().all(|&v| v < 0.0));
+            assert!(row[first_land..].iter().all(|&v| v >= 0.0));
+            assert!(row[first_land - 1] > -500.0);
+        }
+        // A shallower sea also caps the shore.
+        let shallow = w.fill(&m, Some(-5.0)).unwrap();
+        assert!(shallow.iter().all(|&v| v >= -5.0));
+        assert!(shallow.contains(&-5.0));
     }
 
     #[test]

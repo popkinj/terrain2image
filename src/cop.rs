@@ -687,6 +687,27 @@ impl Mosaic {
     }
 }
 
+#[cfg(test)]
+impl Mosaic {
+    /// Fill a tile with one elevation, for tests elsewhere in the crate.
+    pub(crate) fn set_flat(&mut self, lat: i32, lon: i32, z: f32) {
+        let nx = (self.product.cols_per_degree(lat) / self.factor) as usize;
+        let ny = self.ny as usize;
+        let i = self.slot(lat, lon as i64).unwrap();
+        self.slots[i] = Slot::Tile {
+            blocks: vec![Some(vec![z; nx * ny])],
+            level: Level {
+                width: nx,
+                height: ny,
+                block_w: 2048,
+                block_h: 2048,
+                offsets: vec![0],
+                counts: vec![0],
+            },
+        };
+    }
+}
+
 fn wrap(lon: i32) -> i32 {
     (lon + 180).rem_euclid(360) - 180
 }
