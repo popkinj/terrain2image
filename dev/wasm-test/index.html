@@ -18,11 +18,9 @@
 </head>
 <body>
 <p>Developer test page for the WebAssembly build (not the playground), drawn through
-<code>web/js/pool.js</code>. Serve the repository root, e.g.
-<code>python3 -m http.server 8010 --bind 127.0.0.1</code>, and open
-<code>/dev/wasm-test/</code>. Test windows come from <code>tools/make-window.py</code>.
-The Copernicus places need <code>python3 tools/dev-serve.py</code> instead, which passes tile
-requests on to the public buckets.</p>
+<code>web/js/pool.js</code>. Run <code>python3 tools/dev-serve.py</code> from the repository root
+and open <code>/dev/wasm-test/</code>; it also passes Copernicus tile requests on to the public
+buckets. The two local test windows come from <code>tools/make-window.py</code>.</p>
 
 <fieldset>
   <label>Preset <select id="preset">
@@ -184,13 +182,18 @@ async function preset(name) {
     cache.set(name, await copernicus(place, ...rest));
   }
   if (!cache.has(name)) {
-    const get = (ext) => fetch(`data/${name}.${ext}`);
+    const ok = async (url) => {
+      const r = await fetch(url);
+      if (!r.ok) throw new Error(`${url}: HTTP ${r.status}`);
+      return r;
+    };
+    const get = (ext) => ok(`data/${name}.${ext}`);
     const scene = await (await get("toml")).text();
     const grid = await (await get("json")).json();
     const z = await (await get("f32")).arrayBuffer();
     const ramp = async (key) => {
       const m = scene.match(new RegExp(`^${key} = "([^"]+)"`, "m"));
-      return m ? (await fetch(`../../ramps/${m[1]}`)).text() : undefined;
+      return m ? (await ok(`../../ramps/${m[1]}`)).text() : undefined;
     };
     cache.set(name, { scene, grid, z, land: await ramp("land"), sea: await ramp("sea") });
   }

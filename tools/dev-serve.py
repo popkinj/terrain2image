@@ -4,7 +4,7 @@
   python3 tools/dev-serve.py [port]        (default 8010, bound to 127.0.0.1)
 
 - Mirrors the production bucket layout (see deploy.sh): web/ is the document
-  root, and /pkg/, /dev/ and /web/ map to those directories of the repo root.
+  root, and /pkg/, /dev/, /web/ and /ramps/ map to those directories of the repo root.
   Nothing else in the repo (src, target, data, .git, ...) is served.
   .wasm is sent as application/wasm.
 - Proxies Copernicus DEM tile requests same-origin, mirroring the extra
@@ -24,8 +24,10 @@ import urllib.request
 PORT = int(sys.argv[1]) if len(sys.argv) > 1 else 8010
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))  # repo root
 DOCROOT = os.path.join(ROOT, "web")
+# /ramps/ is for the developer test page only (its local presets name ramp files);
+# deploy.sh doesn't upload it.
 MOUNTS = {"pkg": os.path.join(ROOT, "pkg"), "dev": os.path.join(ROOT, "dev"),
-          "web": os.path.join(ROOT, "web")}
+          "web": os.path.join(ROOT, "web"), "ramps": os.path.join(ROOT, "ramps")}
 
 UPSTREAMS = {
     "/Copernicus_DSM_COG_30_": "https://copernicus-dem-90m.s3.amazonaws.com",
