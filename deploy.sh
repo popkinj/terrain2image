@@ -78,7 +78,7 @@ sync_dir() {
   echo "→ syncing $src/  →  s3://$BUCKET/${dst}"
   # --cache-control stamps every UPLOADED (changed) object; unchanged objects
   # keep their existing header, which is fine because they are unchanged. The
-  # .wasm is additionally re-stamped on every deploy below.
+  # .wasm is additionally re-stamped on every deploy, by restamp_wasm.
   aws s3 sync "$REPO_ROOT/$src/" "s3://$BUCKET/${dst}" \
     --delete \
     --cache-control "$CACHE_CONTROL" \
@@ -87,15 +87,20 @@ sync_dir() {
     ${DRY[@]+"${DRY[@]}"}
   invalidation_paths+=("/${dst}*")
 
+}
+
+restamp_wasm() {
   # aws s3 sync uploads .wasm as application/octet-stream; re-stamp in place so
   # browsers can use WebAssembly.instantiateStreaming. --metadata-directive
   # REPLACE rewrites ALL metadata, so --cache-control is re-asserted too.
+  # Runs once, after every sync: a re-stamp makes the object newer than the local
+  # file, and a later sync would then skip a rebuilt .wasm of the same size.
   if [[ $DRY_RUN -eq 1 ]]; then
-    echo "  (dry run) would re-stamp Content-Type application/wasm on any .wasm under s3://$BUCKET/${dst}"
+    echo "  (dry run) would re-stamp Content-Type application/wasm on every .wasm in s3://$BUCKET/"
     return 0
   fi
   local wasm_files
-  wasm_files=$(aws s3 ls "s3://$BUCKET/${dst}" --recursive | awk '/\.wasm$/ {print $4}')
+  wasm_files=$(aws s3 ls "s3://$BUCKET/" --recursive | awk '/\.wasm$/ {print $4}')
   if [[ -n "$wasm_files" ]]; then
     while IFS= read -r key; do
       echo "  fixing Content-Type + cache-control: s3://$BUCKET/$key"
@@ -115,6 +120,7 @@ sync_dir() {
 # which belongs to the second sync.
 sync_dir "web" "" --exclude 'pkg/*'
 sync_dir "pkg" "pkg/"
+restamp_wasm
 
 # Provenance — DIAGNOSTIC ONLY, no gate. Records WHICH build went out. Every
 # call is guarded so a missing repo can never fail a deploy; explicit `if`s

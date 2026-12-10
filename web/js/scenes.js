@@ -3,17 +3,17 @@
 
 /**
  * Places: the camera target, a starting camera (heading and pitch in degrees, distance
- * in metres), and a date and clock time to start at, with the place's UTC offset then.
+ * in metres), a date and clock time to start at, and the place's time zone.
  */
 export const PLACES = [
-  { id: "vancouver-island", name: "Vancouver Island", lon: -125.4, lat: 49.6, heading: 222, pitch: 50, distance: 260000, date: "2026-08-28", time: "10:00", zone: "-07:00" },
-  { id: "strathcona", name: "Strathcona, Vancouver Island", lon: -125.6, lat: 49.65, heading: 200, pitch: 30, distance: 60000, date: "2026-07-15", time: "13:00", zone: "-07:00" },
-  { id: "rainier", name: "Mount Rainier", lon: -121.76, lat: 46.85, heading: 160, pitch: 28, distance: 45000, date: "2026-07-15", time: "13:00", zone: "-07:00" },
-  { id: "grand-canyon", name: "Grand Canyon", lon: -112.1, lat: 36.1, heading: 20, pitch: 32, distance: 50000, date: "2026-10-15", time: "15:30", zone: "-07:00" },
-  { id: "valais", name: "Valais Alps", lon: 7.75, lat: 46.0, heading: 180, pitch: 30, distance: 70000, date: "2026-07-15", time: "13:00", zone: "+02:00" },
-  { id: "lofoten", name: "Lofoten", lon: 14.2, lat: 68.2, heading: 250, pitch: 30, distance: 90000, date: "2026-07-15", time: "13:00", zone: "+02:00" },
-  { id: "fuji", name: "Mount Fuji", lon: 138.73, lat: 35.36, heading: 300, pitch: 25, distance: 50000, date: "2026-11-01", time: "09:00", zone: "+09:00" },
-  { id: "aconcagua", name: "Aconcagua", lon: -70.01, lat: -32.65, heading: 250, pitch: 28, distance: 60000, date: "2026-01-15", time: "13:00", zone: "-03:00" },
+  { id: "vancouver-island", name: "Vancouver Island", lon: -125.4, lat: 49.6, heading: 222, pitch: 50, distance: 260000, date: "2026-08-28", time: "10:00", tz: "America/Vancouver" },
+  { id: "strathcona", name: "Strathcona, Vancouver Island", lon: -125.6, lat: 49.65, heading: 200, pitch: 30, distance: 60000, date: "2026-07-15", time: "13:00", tz: "America/Vancouver" },
+  { id: "rainier", name: "Mount Rainier", lon: -121.76, lat: 46.85, heading: 160, pitch: 28, distance: 45000, date: "2026-07-15", time: "13:00", tz: "America/Los_Angeles" },
+  { id: "grand-canyon", name: "Grand Canyon", lon: -112.1, lat: 36.1, heading: 20, pitch: 32, distance: 50000, date: "2026-10-15", time: "15:30", tz: "America/Phoenix" },
+  { id: "valais", name: "Valais Alps", lon: 7.75, lat: 46.0, heading: 180, pitch: 30, distance: 70000, date: "2026-07-15", time: "13:00", tz: "Europe/Zurich" },
+  { id: "lofoten", name: "Lofoten", lon: 14.2, lat: 68.2, heading: 250, pitch: 30, distance: 90000, date: "2026-07-15", time: "13:00", tz: "Europe/Oslo" },
+  { id: "fuji", name: "Mount Fuji", lon: 138.73, lat: 35.36, heading: 300, pitch: 25, distance: 50000, date: "2026-11-01", time: "09:00", tz: "Asia/Tokyo" },
+  { id: "aconcagua", name: "Aconcagua", lon: -70.01, lat: -32.65, heading: 250, pitch: 28, distance: 60000, date: "2026-01-15", time: "13:00", tz: "America/Argentina/Mendoza" },
 ];
 
 /**
@@ -56,10 +56,30 @@ export const STAGES = [
   ["haze", "Add haze: the whole picture"],
 ];
 
-/** The UTC offset to use for a place with no known one: the nearest whole hour of solar time. */
-export function solarZone(lon) {
-  const h = Math.round(lon / 15);
-  return `${h < 0 ? "-" : "+"}${String(Math.abs(h)).padStart(2, "0")}:00`;
+/**
+ * The UTC offset ("-07:00") of clock time `time` on `date` at a place: from its time
+ * zone `tz` when it has one (so daylight saving is followed), else the nearest whole
+ * hour of solar time at `lon`.
+ */
+export function zoneFor({ tz, lon }, date, time) {
+  let minutes = Math.round(lon / 15) * 60;
+  if (tz) {
+    try {
+      // What the zone's clocks read at this moment taken as UTC, against that moment.
+      const utc = new Date(`${date}T${time}:00Z`);
+      const p = Object.fromEntries(
+        new Intl.DateTimeFormat("en-US", {
+          timeZone: tz, hourCycle: "h23", year: "numeric", month: "numeric", day: "numeric",
+          hour: "numeric", minute: "numeric",
+        }).formatToParts(utc).map((x) => [x.type, +x.value]),
+      );
+      minutes = Math.round((Date.UTC(p.year, p.month - 1, p.day, p.hour, p.minute) - utc) / 60000);
+    } catch {
+      // A browser without that zone: solar time.
+    }
+  }
+  const [h, m] = [Math.floor(Math.abs(minutes) / 60), Math.abs(minutes) % 60];
+  return `${minutes < 0 ? "-" : "+"}${String(h).padStart(2, "0")}:${String(m).padStart(2, "0")}`;
 }
 
 /**
@@ -85,7 +105,7 @@ fov = 40
 ${out}exposure = ${look.exposure.toFixed(1)}
 
 [sun]
-time = ${view.date}T${view.time}:00${view.zone}
+time = ${view.date}T${view.time}:00${zoneFor(view, view.date, view.time)}
 ${look.sun}${look.scene}${files ? `\n[ramps]\nland = "${files.land}"\nsea = "${files.sea}"\n` : ""}
 [water]
 isobaths = 0

@@ -5,7 +5,7 @@ import init, { Source } from "../pkg/terrain2image.js";
 import { createPool } from "./pool.js";
 import { loadMask, loadWindow } from "./source.js";
 import { stillCovers, windowFor } from "./view.js";
-import { ELEVATION_NOTICE, LOOKS, PLACES, STAGES, sceneFor, solarZone, stretchRamp } from "./scenes.js";
+import { ELEVATION_NOTICE, LOOKS, PLACES, STAGES, sceneFor, stretchRamp } from "./scenes.js";
 import { geotiff, zip } from "./export.js";
 
 const SAY = {
@@ -41,7 +41,7 @@ const view = { look: defaultLook, stage: "haze" };
 
 function usePlace(p) {
   Object.assign(view, {
-    place: p.id, name: p.name, lon: p.lon, lat: p.lat, zone: p.zone,
+    place: p.id, name: p.name, lon: p.lon, lat: p.lat, tz: p.tz,
     heading: p.heading, pitch: p.pitch, distance: p.distance, date: p.date, time: p.time,
   });
 }
@@ -57,7 +57,7 @@ function readLink() {
     const [lon, lat] = at;
     const deg = (v, pos, neg) => `${Math.abs(v).toFixed(2)}° ${v < 0 ? neg : pos}`;
     Object.assign(view, {
-      place: null, lon, lat, zone: solarZone(lon),
+      place: null, lon, lat, tz: null,
       name: `${deg(lat, "N", "S")}, ${deg(lon, "E", "W")}`,
     });
   }
@@ -171,7 +171,7 @@ const say = (text) => ($("status").textContent = text);
 // ---- elevation ----
 
 let pool = null;
-const masks = {};
+const masks = new Map();
 const ramps = new Map();
 /** The window in the pool: where it is, its grid and elevations, and its highest ground. */
 let loaded = null;
@@ -183,36 +183,73 @@ async function text(url) {
   return r.text();
 }
 
-async function ensureWindow() {
-  const key = `${view.lon},${view.lat}`;
-  if (loaded?.key === key && stillCovers(loaded, view, MAX_CELLS)) return;
+/** A promise kept under `key` in `cache`, but not if it fails, so the next try asks again. */
+function keep(cache, key, make) {
+  if (!cache.has(key)) {
+    const p = make();
+    cache.set(key, p);
+    p.catch(() => cache.delete(key));
+  }
+  return cache.get(key);
+}
+const mask = (n) => keep(masks, n, () => loadMask(`data/cop${n}-tiles.bin`));
+
+/**
+ * Whether the finer dataset has every tile of this window that the coarser one has. It
+ * lacks a few tiles of land (around Armenia and Azerbaijan), which would draw as sea.
+ */
+async function fineIsWhole(v, w) {
+  const [m30, m90] = await Promise.all([mask("30"), mask("90")]);
+  const has = (m, bit) => (m[bit >> 3] >> (bit & 7)) & 1;
+  const s = new Source("glo30", v.lon, v.lat, w.bearing, w.ahead, w.cells, w.cell);
+  try {
+    for (let i = 0; i < s.tileCount; i++) {
+      const [, ns, lat, ew, lon] = s.tileKey(i).match(/_([NS])(\d+)_00_([EW])(\d+)_00_DEM/);
+      const bit = ((ns === "S" ? -lat : +lat) + 90) * 360 + (ew === "W" ? -lon : +lon) + 180;
+      if (has(m90, bit) && !has(m30, bit)) return false;
+    }
+    return true;
+  } finally {
+    s.free();
+  }
+}
+
+/** Make the pool's window the one view `v` needs. False if another draw took over meanwhile. */
+async function ensureWindow(v, mine) {
+  const key = `${v.lon},${v.lat}`;
+  // Whatever an earlier draw was fetching is no longer wanted.
   fetching?.abort();
+  fetching = null;
+  if (loaded?.key === key && stillCovers(loaded, v, MAX_CELLS, loaded.products)) return true;
   const abort = (fetching = new AbortController());
-  const w = windowFor(view, MAX_CELLS);
-  const n = w.product === "glo30" ? "30" : "90";
-  masks[n] ??= loadMask(`data/cop${n}-tiles.bin`);
   say(SAY.fetching(0, "…"));
+  let products = ["glo30", "glo90"];
+  let w = windowFor(v, MAX_CELLS, products);
+  if (w.product === "glo30" && !(await fineIsWhole(v, w))) {
+    products = ["glo90"];
+    w = windowFor(v, MAX_CELLS, products);
+  }
+  if (mine !== run) return false;
   const win = await loadWindow(Source, {
-    product: w.product, lon: view.lon, lat: view.lat, heading: w.bearing, ahead: w.ahead,
-    cells: w.cells, cell: w.cell, sea: SEA, mask: await masks[n], signal: abort.signal,
-    onProgress: ({ done, total }) => say(SAY.fetching(done, total)),
+    product: w.product, lon: v.lon, lat: v.lat, heading: w.bearing, ahead: w.ahead,
+    cells: w.cells, cell: w.cell, sea: SEA, mask: await mask(w.product === "glo30" ? "30" : "90"),
+    signal: abort.signal,
+    onProgress: ({ done, total }) => mine === run && say(SAY.fetching(done, total)),
   });
-  abort.signal.throwIfAborted();
+  if (mine !== run || abort.signal.aborted) return false;
   let top = 0;
   for (const z of win.elevations) if (z > top) top = z;
   say(SAY.building);
   pool.setDem({ ...win, nodata: null });
-  loaded = { ...win, key, box: w.box, product: w.product, top, covers: w.covers };
+  loaded = { ...win, key, box: w.box, product: w.product, products, top, covers: w.covers };
+  return true;
 }
 
 /** The look's ramps as text; the land ramp spread out when the ground is higher than it goes. */
-async function rampsFor(look) {
-  const get = (file) => {
-    if (!ramps.has(file)) ramps.set(file, text(`ramps/${file}`));
-    return ramps.get(file);
-  };
+async function rampsFor(look, top) {
+  const get = (file) => keep(ramps, file, () => text(`ramps/${file}`));
   const [land, sea] = await Promise.all([get(LOOKS[look].land), get(LOOKS[look].sea)]);
-  return { land: stretchRamp(land, Math.ceil(loaded.top / 100) * 100), sea };
+  return { land: stretchRamp(land, Math.ceil(top / 100) * 100), sea };
 }
 
 // ---- drawing ----
@@ -220,13 +257,13 @@ async function rampsFor(look) {
 const canvas = $("plate");
 const ctx = canvas.getContext("2d");
 let run = 0;
-/** What the canvas holds once a pass has finished: enough to save the same picture's scene. */
+/** What the canvas holds once a pass has finished: the view, colours and window it was drawn from. */
 let shown = null;
 let previous = null;
 
-async function pass(scene, colours, [width, height, spp]) {
+async function pass(v, win, scene, colours, [width, height, spp]) {
   const r = await pool.render({
-    scene, ...colours, width, height, spp, stage: view.stage,
+    scene, ...colours, width, height, spp, stage: v.stage,
     onBand: (b) => {
       if (canvas.width !== width || canvas.height !== height) {
         [canvas.width, canvas.height] = [width, height];
@@ -242,29 +279,33 @@ async function pass(scene, colours, [width, height, spp]) {
   });
   if (!r.cancelled) {
     previous = await createImageBitmap(canvas);
-    shown = { width, height, spp, scene: { ...view }, colours, ms: r.ms };
+    shown = { width, height, spp, scene: v, window: win, colours, ms: r.ms };
   }
   return r;
 }
 
 async function draw(quality = "refine") {
+  if (!pool) return;
   const mine = ++run;
+  // This draw's own copy of the view: the controls may move on while it works.
+  const v = { ...view };
   busy(true);
   try {
-    await ensureWindow();
+    if (!(await ensureWindow(v, mine))) return;
+    const win = loaded;
+    const scene = sceneFor(v);
+    const colours = await rampsFor(v.look, win.top);
     if (mine !== run) return;
-    const scene = sceneFor(view);
-    const colours = await rampsFor(view.look);
     if (quality === "refine") {
       say(SAY.preview);
-      if ((await pass(scene, colours, SIZES.preview)).cancelled || mine !== run) return;
+      if ((await pass(v, win, scene, colours, SIZES.preview)).cancelled || mine !== run) return;
     }
     const size = SIZES[quality];
     say(SAY.drawing(...size));
-    const r = await pass(scene, colours, size);
+    const r = await pass(v, win, scene, colours, size);
     if (r.cancelled || mine !== run) return;
     const done = SAY.drawn(...size, (r.ms / 1000).toFixed(1));
-    say(loaded.covers ? done : `${done}. ${SAY.tooWide}`);
+    say(win.covers ? done : `${done}. ${SAY.tooWide}`);
     document.documentElement.dataset.drawn = `${mine}`;
   } catch (e) {
     if (e.name === "AbortError" || mine !== run) return;
@@ -302,7 +343,7 @@ function sceneArchive() {
     { name: "scene.toml", data: `# ${shown.scene.name}, from the terrain2image playground.\n# Draw it again with: terrain2image scene.toml${stage}\n${scene}` },
     { name: "land.txt", data: shown.colours.land },
     { name: "sea.txt", data: shown.colours.sea },
-    { name: "elevation.tif", data: geotiff(loaded) },
+    { name: "elevation.tif", data: geotiff(shown.window) },
     { name: "NOTICE.txt", data: ELEVATION_NOTICE },
   ]);
 }

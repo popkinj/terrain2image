@@ -135,6 +135,8 @@ a:hover { color: var(--act-hi); }
 .masthead nav a { text-decoration-color: transparent; font-size: 1.0625rem; }
 .masthead nav a:hover, .masthead nav a[aria-current] { text-decoration-color: var(--act); color: var(--ink); }
 
+[hidden] { display: none !important; }
+
 /* ---------- slim masthead: Blinky and the wordmark, linking home ---------- */
 .wordmark { display: inline-flex; align-items: center; gap: 0.6rem; }
 .wordmark svg { width: 20px; height: 29px; flex: none; }
