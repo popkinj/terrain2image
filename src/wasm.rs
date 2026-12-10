@@ -1,11 +1,13 @@
-//! The browser build. Each Web Worker makes its own `Render` from the scene's TOML and
-//! the elevations, then draws a band of rows; the bands fit together into exactly the
-//! picture the command line draws for the same scene and DEM.
+//! The browser build. Each Web Worker keeps one `Render`: the DEM, built once into a
+//! terrain, and the scene it is set up for. A new scene over the same DEM (the sun, the
+//! camera, the output size, the samples) is set up without building the terrain again;
+//! a new DEM means a new `Render`. Workers draw bands of rows, and the bands fit together
+//! into exactly the picture the command line draws for the same scene and DEM.
 //!
 //!     wasm-pack build --target web --no-default-features --features wasm
 
 use crate::{
-    Job, LAND, SEA,
+    Holes, Job, LAND, SEA,
     dem::Dem,
     ramp::Ramp,
     render::{Stage, dither8_from},
@@ -21,6 +23,8 @@ pub fn start() {
 #[wasm_bindgen]
 pub struct Render {
     job: Job,
+    /// The DEM's nodata cells, to fill again if a scene changes `nodata_fill`.
+    holes: Holes,
 }
 
 #[wasm_bindgen]
@@ -51,18 +55,10 @@ impl Render {
         height: u32,
         spp: u32,
     ) -> Result<Render, JsError> {
-        let mut scene = Scene::parse(scene).map_err(js)?;
-        let o = &mut scene.output;
-        if width > 0 {
-            o.width = width
-        }
-        if height > 0 {
-            o.height = height
-        }
-        if spp > 0 {
-            o.spp = spp
-        }
-        let dem = Dem::from_grid(
+        let scene = parse(scene, width, height, spp)?;
+        let (land, sea) = ramps(&scene, land, sea)?;
+        // Leave the nodata cells NaN, so they can be found and filled again later.
+        let mut dem = Dem::from_grid(
             cols,
             rows,
             elevations,
@@ -70,17 +66,39 @@ impl Render {
             (east, north),
             (epsg != 0).then_some(epsg),
             nodata.is_finite().then_some(nodata),
-            scene.nodata_fill,
+            Some(f32::NAN),
         )
         .map_err(js)?;
-        let ramp = |text: Option<&str>, builtin: &str| -> anyhow::Result<Ramp> {
-            let r = Ramp::parse(text.unwrap_or(builtin))?;
-            Ok(if scene.ramps.linear { r.linear() } else { r })
-        };
-        let land = ramp(land.as_deref(), LAND).map_err(js)?;
-        let sea = ramp(sea.as_deref(), SEA).map_err(js)?;
+        let holes = Holes::fill(&mut dem, scene.nodata_fill);
         let job = Job::new(scene, dem, land, sea).map_err(js)?;
-        Ok(Render { job })
+        Ok(Render { job, holes })
+    }
+
+    /// Set up a new scene over the same DEM; the arguments are the constructor's. Only a
+    /// change of `exaggeration` or `nodata_fill` builds the terrain again, and then this
+    /// returns true. If the scene can't be drawn, this throws and nothing changes.
+    #[wasm_bindgen(js_name = setScene)]
+    pub fn set_scene(
+        &mut self,
+        scene: &str,
+        land: Option<String>,
+        sea: Option<String>,
+        width: u32,
+        height: u32,
+        spp: u32,
+    ) -> Result<bool, JsError> {
+        let mut scene = parse(scene, width, height, spp)?;
+        let (land, sea) = ramps(&scene, land, sea)?;
+        let fill = scene.nodata_fill;
+        if fill.map(f32::to_bits) == self.job.scene.nodata_fill.map(f32::to_bits) {
+            return self.job.update(scene, land, sea).map_err(js);
+        }
+        // Set the scene up on the DEM as it is filled now, which checks it can be drawn
+        // (nothing about that depends on the elevations), then fill the holes again.
+        scene.nodata_fill = self.job.scene.nodata_fill;
+        self.job.update(scene, land, sea).map_err(js)?;
+        self.job.refill(&self.holes, fill);
+        Ok(true)
     }
 
     #[wasm_bindgen(getter)]
@@ -123,6 +141,37 @@ impl Render {
             .flat_map(|c| [c[0], c[1], c[2], 255])
             .collect())
     }
+}
+
+/// A scene from its TOML, with the output size and samples overridden where not 0.
+fn parse(scene: &str, width: u32, height: u32, spp: u32) -> Result<Scene, JsError> {
+    let mut scene = Scene::parse(scene).map_err(js)?;
+    let o = &mut scene.output;
+    if width > 0 {
+        o.width = width
+    }
+    if height > 0 {
+        o.height = height
+    }
+    if spp > 0 {
+        o.spp = spp
+    }
+    Ok(scene)
+}
+
+fn ramps(
+    scene: &Scene,
+    land: Option<String>,
+    sea: Option<String>,
+) -> Result<(Ramp, Ramp), JsError> {
+    let ramp = |text: Option<&str>, builtin: &str| -> anyhow::Result<Ramp> {
+        let r = Ramp::parse(text.unwrap_or(builtin))?;
+        Ok(if scene.ramps.linear { r.linear() } else { r })
+    };
+    Ok((
+        ramp(land.as_deref(), LAND).map_err(js)?,
+        ramp(sea.as_deref(), SEA).map_err(js)?,
+    ))
 }
 
 fn js(e: anyhow::Error) -> JsError {
