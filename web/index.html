@@ -1,0 +1,96 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>terrain2image playground, Little Earth</title>
+<meta name="description" content="Draw sun-lit relief of anywhere on Earth in your browser with terrain2image: pick a place, move the sun and the camera.">
+<meta name="theme-color" content="#0c1620">
+<meta name="theme-color" content="#efe9db" media="(prefers-color-scheme: light)">
+<meta property="og:type" content="website">
+<meta property="og:title" content="terrain2image playground">
+<meta property="og:description" content="Draw sun-lit relief of anywhere on Earth in your browser: pick a place, move the sun and the camera.">
+<meta property="og:image" content="img/og.jpg">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="icon" href="favicon.ico" sizes="any">
+<link rel="icon" type="image/png" sizes="192x192" href="img/android-chrome-192x192.png">
+<link rel="apple-touch-icon" sizes="180x180" href="img/apple-touch-icon-180x180.png">
+<link rel="stylesheet" href="css/fonts.css?v=1">
+<link rel="stylesheet" href="css/page.css?v=1">
+</head>
+<body>
+
+<header class="masthead">
+  <a class="wordmark" href="https://littleearth.ca/"><svg viewBox="0 0 349.18985 503.47559" aria-hidden="true" focusable="false"><g transform="translate(-160.40508,-174.1958)"><g transform="matrix(-1,0,0,1,670,0)" fill="none" stroke="currentColor" stroke-width="14.1" stroke-linecap="butt" stroke-linejoin="round"><path d="m 349.89001,318.06454 1.53856,212.86907"/><path d="m 483.22712,578.13511 3.91574,-92.91578 -135.71429,45.71428 -44.28571,87.14286 -93.36376,21.3439"/><path d="m 465.03936,390.74059 -38.63827,43.87874 -74.25823,-10.11429 -75.65934,-42.14286 -37.36968,25.00808"/><circle transform="matrix(-1,0,0,1,678.57142,-2.8571429)" cx="330" cy="249.50504" r="71.428574" fill="currentColor" stroke="none"/><circle transform="matrix(-1,0,0,1,635.3846,-42.485712)" cx="157.14285" cy="409.50504" r="27.142857" fill="currentColor" stroke="none"/><circle transform="matrix(-1,0,0,1,638.57142,195.71429)" cx="157.14285" cy="409.50504" r="27.142857" fill="currentColor" stroke="none"/><circle transform="matrix(-1,0,0,1,345.71429,240)" cx="157.14285" cy="409.50504" r="27.142857" fill="currentColor" stroke="none"/><circle transform="matrix(-1,0,0,1,372.85714,11.628575)" cx="157.14285" cy="409.50504" r="27.142857" fill="currentColor" stroke="none"/></g></g></svg>Little Earth</a>
+</header>
+
+<main id="main" class="bench">
+
+  <div class="title">
+    <h1>terrain2image playground</h1>
+    <p>Pick a place, move the sun and the camera, and your browser draws the relief.</p>
+  </div>
+
+  <section class="sheet" aria-label="The picture">
+    <div class="neatline">
+      <div class="plate">
+        <picture><source media="(prefers-color-scheme: light)" srcset="img/default-paper.webp"><img id="still" src="img/default-night.webp" width="1280" height="720" alt="Oblique relief view of Vancouver Island from the north-east, drawn by terrain2image"></picture>
+        <canvas id="plate" width="1280" height="720" hidden role="img" aria-label="Relief view of the chosen place"></canvas>
+      </div>
+    </div>
+    <p class="sheet__credit">
+      <span class="status" id="status-wrap"><span class="spinner" aria-hidden="true"></span><span id="status" role="status"></span></span>
+      <span id="where"></span>
+    </p>
+    <div class="actions" id="actions" hidden>
+      <button class="btn btn--go" type="button" id="full">Render full quality</button>
+      <button class="btn btn--line" type="button" id="save-png">Save picture</button>
+      <button class="btn btn--line" type="button" id="save-scene">Save scene and elevation</button>
+      <button class="btn btn--line" type="button" id="copy-link">Copy link to this view</button>
+    </div>
+    <noscript><p class="nojs">This page draws with JavaScript and WebAssembly. Without them, the picture above is one it made earlier. <a href="https://littleearth.ca/blog/seeing-through-the-strait/">Read how terrain2image works</a>.</p></noscript>
+  </section>
+
+  <form class="controls" id="controls" hidden>
+    <fieldset>
+      <legend>Place</legend>
+      <label class="field"><span class="vh">Place</span><select id="place"></select></label>
+    </fieldset>
+
+    <fieldset>
+      <legend>Sun</legend>
+      <label class="field"><span>Date</span><input type="date" id="date"></label>
+      <label class="field"><span><span>Time of day there</span><output id="time-out" for="time"></output></span>
+        <input type="range" id="time" min="0" max="1435" step="5"></label>
+    </fieldset>
+
+    <fieldset>
+      <legend>Camera</legend>
+      <label class="field"><span><span>Looking toward</span><output id="heading-out" for="heading"></output></span>
+        <input type="range" id="heading" min="0" max="359" step="1"></label>
+      <label class="field"><span><span>Looking down by</span><output id="pitch-out" for="pitch"></output></span>
+        <input type="range" id="pitch" min="10" max="80" step="1"></label>
+      <label class="field"><span><span>Distance</span><output id="distance-out" for="distance"></output></span>
+        <input type="range" id="distance" min="0" max="100" step="1"></label>
+      <p class="note">A new camera or place may fetch more elevation data.</p>
+    </fieldset>
+
+    <fieldset>
+      <legend>Picture</legend>
+      <label class="field"><span>Colours</span><select id="look"></select></label>
+      <label class="field"><span>Build it up</span><select id="stage"></select></label>
+    </fieldset>
+  </form>
+
+</main>
+
+<div class="colophon__rule"></div>
+<footer class="colophon">
+  <p>Elevation: produced using Copernicus WorldDEM-30 and WorldDEM-90 © DLR e.V. 2010-2014 and © Airbus Defence and Space GmbH 2014-2018 provided under COPERNICUS by the European Union and ESA; all rights reserved.</p>
+  <p><a href="https://github.com/popkinj/terrain2image">terrain2image</a> is open source under the MIT licence. <a href="https://littleearth.ca/blog/seeing-through-the-strait/">Read how it works</a>.</p>
+  <p>© 2026 Little Earth Spatial Programming Inc.</p>
+</footer>
+
+<script type="module" src="js/app.js?v=1"></script>
+</body>
+</html>
