@@ -3,7 +3,10 @@
 
   python3 tools/dev-serve.py [port]        (default 8010, bound to 127.0.0.1)
 
-- Serves the repo root as static files (.wasm as application/wasm).
+- Mirrors the production bucket layout (see deploy.sh): web/ is the document
+  root, and /pkg/, /dev/ and /web/ map to those directories of the repo root.
+  Nothing else in the repo (src, target, data, .git, ...) is served.
+  .wasm is sent as application/wasm.
 - Proxies Copernicus DEM tile requests same-origin, mirroring the extra
   CloudFront origins used in production (the buckets send no CORS header):
       /Copernicus_DSM_COG_30_*  ->  https://copernicus-dem-90m.s3.amazonaws.com  (GLO-90)
@@ -15,10 +18,14 @@ import http.server
 import os
 import sys
 import urllib.error
+import urllib.parse
 import urllib.request
 
 PORT = int(sys.argv[1]) if len(sys.argv) > 1 else 8010
-ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))  # repo root
+DOCROOT = os.path.join(ROOT, "web")
+MOUNTS = {"pkg": os.path.join(ROOT, "pkg"), "dev": os.path.join(ROOT, "dev"),
+          "web": os.path.join(ROOT, "web")}
 
 UPSTREAMS = {
     "/Copernicus_DSM_COG_30_": "https://copernicus-dem-90m.s3.amazonaws.com",
@@ -45,7 +52,24 @@ class Handler(http.server.SimpleHTTPRequestHandler):
                       ".mjs": "text/javascript"}
 
     def __init__(self, *a, **k):
-        super().__init__(*a, directory=ROOT, **k)
+        super().__init__(*a, directory=DOCROOT, **k)
+
+    def translate_path(self, path):
+        """Map a URL path to a file under web/ or a mount; None-equivalent
+        (a path that does not exist) for anything that escapes."""
+        path = urllib.parse.unquote(path.split("?", 1)[0].split("#", 1)[0])
+        parts = [p for p in path.split("/") if p]
+        missing = os.path.join(DOCROOT, ".not-found")
+        if any(p in (".", "..") or "\\" in p or "\0" in p for p in parts):
+            return missing
+        base = DOCROOT
+        if parts and parts[0] in MOUNTS:
+            base, parts = MOUNTS[parts[0]], parts[1:]
+        full = os.path.realpath(os.path.join(base, *parts))
+        real_base = os.path.realpath(base)
+        if full != real_base and not full.startswith(real_base + os.sep):
+            return missing
+        return full
 
     def _upstream(self):
         path = self.path
@@ -54,7 +78,10 @@ class Handler(http.server.SimpleHTTPRequestHandler):
                 return base + path
         return None
 
+    _proxied = False
+
     def _proxy(self, method):
+        self._proxied = True
         url = self._upstream()
         req = urllib.request.Request(url, method=method)
         for h in FORWARD_REQ:
@@ -72,7 +99,13 @@ class Handler(http.server.SimpleHTTPRequestHandler):
             v = resp.headers.get(h)
             if v:
                 self.send_header(h, v)
-        self.send_header("Cache-Control", "no-store")
+        # Successful tiles may be cached by the browser (closer to CloudFront);
+        # errors are left uncached.
+        status = resp.status if hasattr(resp, "status") else resp.code
+        if status in (200, 206):
+            self.send_header("Cache-Control", "public, max-age=86400")
+        else:
+            self.send_header("Cache-Control", "no-store")
         self.end_headers()
         if method != "HEAD":
             try:
@@ -96,8 +129,7 @@ class Handler(http.server.SimpleHTTPRequestHandler):
         super().do_HEAD()
 
     def end_headers(self):
-        # Always revalidate: this is a dev server.
-        if not self.path.startswith("/Copernicus_DSM_COG_"):
+        if not self._proxied:  # static files: always revalidate in dev
             self.send_header("Cache-Control", "no-cache")
         super().end_headers()
 

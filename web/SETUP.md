@@ -47,11 +47,10 @@ in "Sources" at the end, on 2026-12-10. "(UNVERIFIED)" means not confirmed.
 
 ```json
 {
-  "Version": "2008-10-17",
-  "Id": "PolicyForCloudFrontPrivateContent",
+  "Version": "2012-10-17",
   "Statement": [
     {
-      "Sid": "AllowCloudFrontServicePrincipal",
+      "Sid": "AllowCloudFrontServicePrincipalReadOnly",
       "Effect": "Allow",
       "Principal": { "Service": "cloudfront.amazonaws.com" },
       "Action": "s3:GetObject",
@@ -173,19 +172,22 @@ From the CloudFront pay-as-you-go pricing page:
 - S3 for the app files: a few MB of storage and the GETs from cache misses,
   cents per month. Not priced here (S3 pricing page not checked).
 
-Worked examples, assuming 1 to 15 MB of DEM per view (about 1 to 2 MB of page
-and wasm on a first visit, on top):
+Per-view figures are **measured** by the playground work (table in
+`dev/cop/README.md` on the `wasm-playground` branch): about 3.5 to 9.5 MB with
+a 1024-cell window and 12 to 23 MB with a 2048-cell window (GLO-90), roughly
+4 to 55 tile requests plus as many 16 KB header requests per view. The
+examples below use 4 MB and 25 MB per view and about 10 to 110 requests per
+view (add roughly 1 to 2 MB of page and wasm on a first visit):
 
-- 10,000 views a month: 10 to 150 GB, inside the free 1 TB. No charge.
-- 66,000 views a month at the 15 MB upper figure is about 1 TB; that is the
-  point where the free transfer runs out.
-- 100,000 views a month at 15 MB: about 1.5 TB, so roughly 0.5 TB billable,
-  about $43 (512 GB at $0.085). At 1 MB per view the same traffic is 100 GB,
-  free.
-- Requests: even 100 requests per view at 100,000 views is 10 million, right
-  at the free allowance. Range-heavy loading of COGs can make many small
-  requests per view, so count them in the first week from CloudFront
-  reports.
+- 10,000 views a month: 40 GB at 4 MB, 250 GB at 25 MB. Both inside the free
+  1 TB. No charge.
+- Free transfer runs out at about 250,000 views a month at 4 MB, or about
+  40,000 at 25 MB (1 TB = 1,024 GB).
+- 100,000 views a month at 4 MB: about 400 GB, free. At 25 MB: about 2.5 TB,
+  so roughly 1.5 TB billable, about $130 (1,536 GB at $0.085).
+- Requests: 10 to 110 per view. At 100,000 views that is 1 to 11 million, so
+  the 10 million free requests are reached only at the top of the range; the
+  overage is then about $0.01 per 10,000 (about $1 per million).
 - Repeat views of the same tile hit the edge cache, so real transfer to
   viewers is unchanged but traffic to the Copernicus buckets falls.
 - CloudFront also now sells flat-rate plans (a $0 Free plan lists 100 GB and
@@ -198,11 +200,9 @@ and wasm on a first visit, on top):
 ## Open questions for you
 
 - Hostname: `<SUBDOMAIN>` is not decided.
-- Does the playground need cross-origin isolation (COOP/COEP headers) for
-  wasm threads or SharedArrayBuffer? Skywatch's dev server sends both, but
-  its production distribution notes mention only a CORS policy. If yes, add
-  a response-headers policy with those two headers to the default behaviour
-  and decide how it applies to the DEM behaviours. Not set up here.
+- Cross-origin isolation (COOP/COEP) is not needed: the playground uses plain
+  workers, each with its own copy of the data, and no SharedArrayBuffer or
+  wasm threads.
 
 ## Sources (all read 2026-12-10)
 
