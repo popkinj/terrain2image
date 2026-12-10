@@ -173,3 +173,206 @@ stage, or drag the time slider and let go to re-render.
 To make more windows: `tools/make-window.py scenes/littleearth/NAME.toml dev/wasm-test/data
 --cells 2048 --cell 20 --ahead 6000`, then copy the scene's TOML without its `dem` and
 `path` lines (see the two in `data/`).
+
+# Step 2b: persistent terrain and a band queue (2026-12-10)
+
+Branch `wasm-loop` (worktree `~/t2i-loop`). Measured on sol (Ryzen 7 5700G: 8 cores, 16
+threads), in Node 26 and headless Chrome 158. Other sessions share sol, so a run can be a
+few percent slow; the load average is logged in `dev/ga/identity.txt`.
+
+## What changed
+
+- `src/lib.rs`: `Job::update(scene, land, sea)` sets a new scene up over the same DEM and
+  keeps the terrain and its max-height pyramid; only a new `exaggeration` rebuilds it (from
+  the same elevations, freeing the old pyramid first, since a WebAssembly instance's memory
+  never shrinks). If the scene can't be drawn, the job is left as it was. `Job::new` and
+  `Job::update` share one `place` step, so the CLI and the browser still set a render up in
+  one place.
+  - **Why reuse is exact.** `View::new` mutates exactly one thing in the terrain, its Earth
+    curve (`set_curvature`: the tangent point and `zbottom`), and sets it from nothing but
+    the scene and the DEM. A terrain placed for one scene and then another is in exactly the
+    state a fresh one would be.
+  - **`nodata_fill` is a third input to the terrain.** The DEM's nodata cells are filled when
+    it is made. `Holes` remembers which cells they were (the browser build makes the DEM
+    with a NaN fill, which marks exactly those cells), and `Job::refill` fills them again,
+    so a scene that changes `nodata_fill` doesn't need the elevations sent again.
+  - New unit tests: `update` after changes of sun, camera and exaggeration draws what a new
+    `Job` draws; a failed `update` changes nothing; `Holes` fills as `Dem::from_grid` does;
+    `refill` draws what a new `Job` draws. A deliberately stale Earth curve makes the first
+    test fail, so it can see the thing it guards.
+- `src/wasm.rs`: `Render` keeps its `Job`. New `render.setScene(scene, land, sea, width,
+  height, spp)`, same arguments as the constructor minus the DEM, returns whether the
+  terrain was rebuilt. A new DEM is a new `Render`.
+- `web/js/pool.js` and `web/js/worker.js`: a page-agnostic pool with no UI.
+  - `createPool({ bindings, wasm?, workers?, bandsPerWorker = 16, inflight = 1, spawn? })`
+    compiles the module once and shares it with every worker.
+  - `pool.setDem({ cols, rows, cell, east, north, epsg, nodata, elevations })`: the DEM goes
+    to each worker with its next band.
+  - `pool.render({ scene, land, sea, width, height, spp, stage, onBand })` cuts the picture
+    into `workers × 16` bands, hands them out from a queue as workers come free, and calls
+    `onBand({ id, y0, y1, width, rgba, ms })` as each arrives. It resolves with `{ id,
+    cancelled, ms, setupMs, workMs, rebuilt, … }`.
+  - A new `render` (or `setDem`, or `cancel()`) supersedes the one in progress: its queue is
+    dropped, its promise resolves `cancelled: true`, and its late bands are thrown away.
+  - A Rust panic in a worker replaces that worker.
+  - Preview then refine is two `render` calls, the second after the first resolves.
+- `dev/wasm-test/`: the bare page now draws through the pool, band by band, with the refine
+  pass drawn over the preview scaled up. Its own `worker.js` is gone.
+- `dev/ga/`: `cmp.mjs` drives `pool.js` and `worker.js` in Node (through `node-worker.mjs`)
+  with the same `--target web` package the browser loads; `pkg-node/` is no longer needed.
+  New modes `reuse`, `cancel` and `progressive`. `bench.sh` adds native 8 threads and cold
+  and warm WASM times.
+
+## Fidelity
+
+- **CLI vs pooled WASM**: 22 of 22 identical, 0 pixels different. Both windows at
+  640×360 spp 1, 1280×720 spp 4 and 1600×900 spp 16, each with 4 and with 8 workers, plus
+  every stage (colour, sun, shadows, sky, water) at 480×270 spp 2 with 3 workers. Every
+  render is cut into 16 bands per worker. From `dev/ga/identity.txt`:
+
+  ```
+  day-1320 1280x720 spp4 (8 workers): IDENTICAL: 0 of 921600 pixels differ, max 0
+  day-1320 1600x900 spp16 (8 workers): IDENTICAL: 0 of 1440000 pixels differ, max 0
+  barkley-sound 1280x720 spp4 (8 workers): IDENTICAL: 0 of 921600 pixels differ, max 0
+  barkley-sound 1600x900 spp16 (8 workers): IDENTICAL: 0 of 1440000 pixels differ, max 0
+  barkley-sound stage=water: IDENTICAL: 0 of 129600 pixels differ, max 0
+  ```
+
+  The warm render (terrain kept) was byte-identical to the cold one in all 16 WASM timing
+  runs.
+- **A kept pool vs a fresh one** (`cmp.mjs reuse`): 18 of 18 steps pass. One pool goes
+  through these changes in turn:
+  - the time of day
+  - time and camera (heading, pitch, distance)
+  - a smaller preview size
+  - exaggeration 2.5
+  - a south-west view
+  - `nodata_fill = 500`
+  - back to the scene as given
+  - time and camera again
+
+  At each step its picture matches a fresh pool's byte for byte, and the CLI's for the same
+  scene pixel for pixel. In barkley-sound the fill changes 506 pixels, so the refill path is
+  really tested. day-1320 has no nodata cells.
+
+  ```
+  barkley-sound reuse step 2 (time+camera, 480x270 spp2, terrain kept): SAME as a fresh pool; vs CLI IDENTICAL: 0 of 129600 pixels differ, max 0
+  barkley-sound reuse step 6 (towards the nodata, nodata_fill 500, 480x270 spp2, terrain rebuilt): SAME as a fresh pool; vs CLI IDENTICAL: 0 of 129600 pixels differ, max 0
+  barkley-sound reuse: nodata_fill 500 changes 506 pixels of the CLI's picture
+  ```
+- **Superseding** (`cmp.mjs cancel`): PASS for both windows.
+  - A 1280×720 render superseded after 0.3 s resolves `cancelled: true` and delivers no
+    bands afterwards.
+  - The render that superseded it matches a fresh pool. It arrives 0.32 s (day-1320) and
+    0.54 s (barkley-sound) after it was asked for, including the wait for bands already
+    running.
+  - A camera target outside the DEM rejects, and the next render is right.
+  - `setDem` part-way cancels the render and builds the terrain again.
+- **All 23 scenes**: `render-all.sh` gives 23 of 23 md5s identical to `baseline-md5.txt`.
+- **In Chrome** (headless Chrome 158, driven over the DevTools protocol, on its own
+  profile):
+  - `/dev/wasm-test/` drew day-1320 with its defaults: 8 workers, a preview, then 1280×720
+    at 4 samples. The canvas has FNV-1a 881524693 and byte sum 596682118, the same as the
+    CLI's PNG (and as the earlier GA check).
+  - Moving the time slider to 17:05 kept the terrain. The canvas (1667770887 / 512964364)
+    matches the CLI's render of the same scene at 17:05.
+  - No errors on the page.
+
+## Speed
+
+"cold" is the first render after `setDem`: it includes sending each worker the DEM and
+building its terrain. "warm" is the next render, which keeps the terrain. "start" is
+`createPool`: starting the workers and instantiating the shared module. "busy" is the summed
+band time over workers × wall, i.e. how well the queue keeps the workers fed. Native times are
+as the program reports them, including reading the window (about 0.2 s).
+
+```
+day-1320       640x360   spp 1   native,  1 threads     0.7 s
+day-1320       640x360   spp 1   native,  8 threads     0.2 s
+day-1320       640x360   spp 1   native, 16 threads     0.2 s
+day-1320       640x360   spp 1   wasm,   1 workers  cold  0.89 s  warm  0.72 s   (start 0.04 s, cold setup 0.14 s, 16 bands, busy 99%)
+day-1320       640x360   spp 1   wasm,   4 workers  cold  0.38 s  warm  0.19 s   (start 0.05 s, cold setup 0.19 s, 60 bands, busy 97%)
+day-1320       640x360   spp 1   wasm,   8 workers  cold  0.37 s  warm   0.1 s   (start 0.06 s, cold setup 0.27 s, 120 bands, busy 100%)
+day-1320       1280x720  spp 4   native,  1 threads     9.7 s
+day-1320       1280x720  spp 4   native,  8 threads     1.4 s
+day-1320       1280x720  spp 4   native, 16 threads     1.0 s
+day-1320       1280x720  spp 4   wasm,   1 workers  cold 10.61 s  warm 10.48 s   (start 0.04 s, cold setup 0.13 s, 16 bands, busy 100%)
+day-1320       1280x720  spp 4   wasm,   4 workers  cold  2.86 s  warm  2.71 s   (start 0.04 s, cold setup 0.18 s, 60 bands, busy 100%)
+day-1320       1280x720  spp 4   wasm,   8 workers  cold  1.63 s  warm  1.41 s   (start 0.06 s, cold setup 0.21 s, 120 bands, busy 100%)
+day-1320       1600x900  spp 16  native,  1 threads    58.3 s
+day-1320       1600x900  spp 16  native,  8 threads     7.9 s
+day-1320       1600x900  spp 16  native, 16 threads     5.5 s
+day-1320       1600x900  spp 16  wasm,   4 workers  cold 16.16 s  warm 15.92 s   (start 0.05 s, cold setup 0.17 s, 60 bands, busy 100%)
+day-1320       1600x900  spp 16  wasm,   8 workers  cold  8.59 s  warm  8.41 s   (start 0.06 s, cold setup 0.22 s, 113 bands, busy 98%)
+barkley-sound  640x360   spp 1   native,  1 threads     0.8 s
+barkley-sound  640x360   spp 1   native,  8 threads     0.2 s
+barkley-sound  640x360   spp 1   native, 16 threads     0.2 s
+barkley-sound  640x360   spp 1   wasm,   1 workers  cold  1.06 s  warm  0.91 s   (start 0.04 s, cold setup 0.13 s, 16 bands, busy 99%)
+barkley-sound  640x360   spp 1   wasm,   4 workers  cold  0.42 s  warm  0.24 s   (start 0.04 s, cold setup 0.2 s, 60 bands, busy 97%)
+barkley-sound  640x360   spp 1   wasm,   8 workers  cold  0.33 s  warm  0.12 s   (start 0.05 s, cold setup 0.23 s, 120 bands, busy 102%)
+barkley-sound  1280x720  spp 4   native,  1 threads    11.1 s
+barkley-sound  1280x720  spp 4   native,  8 threads     1.6 s
+barkley-sound  1280x720  spp 4   native, 16 threads     1.2 s
+barkley-sound  1280x720  spp 4   wasm,   1 workers  cold  13.4 s  warm 13.25 s   (start 0.04 s, cold setup 0.13 s, 16 bands, busy 100%)
+barkley-sound  1280x720  spp 4   wasm,   4 workers  cold  3.58 s  warm  3.44 s   (start 0.05 s, cold setup 0.2 s, 60 bands, busy 100%)
+barkley-sound  1280x720  spp 4   wasm,   8 workers  cold  2.06 s  warm  1.75 s   (start 0.06 s, cold setup 0.22 s, 120 bands, busy 100%)
+barkley-sound  1600x900  spp 16  native,  1 threads    66.5 s
+barkley-sound  1600x900  spp 16  native,  8 threads     9.0 s
+barkley-sound  1600x900  spp 16  native, 16 threads     6.3 s
+barkley-sound  1600x900  spp 16  wasm,   4 workers  cold 20.17 s  warm 20.13 s   (start 0.04 s, cold setup 0.19 s, 60 bands, busy 100%)
+barkley-sound  1600x900  spp 16  wasm,   8 workers  cold 10.57 s  warm 10.49 s   (start 0.05 s, cold setup 0.2 s, 113 bands, busy 98%)
+```
+
+Against the first measurements (same machine, 8 workers, wall including starting workers):
+
+```
+                         before    now: cold    now: warm
+day-1320       640x360    0.97 s      0.43 s      0.10 s
+day-1320       1280x720   2.63 s      1.69 s      1.41 s
+barkley-sound  1280x720   3.52 s      2.12 s      1.75 s
+day-1320       1600x900  11.63 s      8.65 s      8.41 s
+barkley-sound  1600x900  17.39 s     10.62 s     10.49 s
+```
+
+Preview then refine on a warm pool with 8 workers (`progressive.jsonl`): a 640×360, 1-sample
+preview takes 0.11–0.12 s. The 1280×720, 4-sample refine that follows takes 1.47–1.53 s for
+day-1320 and 1.53–1.64 s for barkley-sound, at 10:00, 15:30 and 19:00. The first preview
+after `setDem` takes 0.25 s and 0.37 s. In Chrome the same pair took 0.12 s and 1.55 s.
+
+### Reading the numbers
+
+- **Persistent terrain** removes setup from every render after the first. A cold setup now
+  costs 0.13–0.27 s, against 0.8 s before with 8 workers, because the module is compiled
+  once and shared rather than compiled (and tiered up) in every worker.
+- **The queue** keeps the workers 97–100 % busy, against 60–70 % with one band each.
+  Band counts from 4 to 32 per worker, and 1 or 2 bands in flight, were all within a few
+  percent of each other. 16 per worker and 1 in flight was the fastest by a hair, and
+  smaller bands let a superseded render stop sooner.
+- **The target.** 1280×720 at 4 samples with 8 workers:
+  - day-1320 takes 1.41 s warm, so it meets the ~1.5 s goal.
+  - barkley-sound takes 1.75 s with its 20:00 sun, and 1.53–1.64 s at other times of day.
+  - With the workers kept busy, wall time is summed band time ÷ 8. That is the speed of the
+    8 cores. WASM with 8 workers is now about 1.1–1.25× native with 8 threads (1.4 s and
+    1.6 s, including about 0.2 s of reading the window), the same ratio as one worker to
+    one thread.
+- **Where the rest goes.** Ray–terrain intersection, layer by layer: summed band time on a
+  warm pool, 1280×720 at 4 samples, 8 workers, rendering up to each stage.
+
+  ```
+                 colour   +sun   +shadows   +sky    +water   +haze
+  day-1320        4.5 s   4.6 s    6.3 s   11.8 s   12.0 s   12.0 s
+  barkley-sound   4.5 s   4.6 s    9.3 s   15.7 s   13.9 s   14.0 s
+  ```
+
+  - Camera rays are a third of it.
+  - The sun's shadow rays are another third in barkley-sound, whose low evening sun makes
+    them long.
+  - The two sky-view rays per sample are the largest part.
+  - Water is cheaper than the drained sea floor it covers.
+  - Nothing outside the renderer's own arithmetic is left to cut.
+- **Tried, no gain** (pixels identical, times within noise): `+simd128`; `wasm-opt -O4`;
+  2 bands in flight per worker.
+- **More workers.** sol has 16 hardware threads. Warm 1280×720 at 4 samples takes 1.24 s
+  (day-1320) and 1.55 s (barkley-sound) with 12 workers, and 1.06 s and 1.35 s with 16, from
+  one run each. The pool's default stays at `min(8, navigator.hardwareConcurrency)`, since
+  each worker holds about 40 MB (the 2048² window plus its pyramid).

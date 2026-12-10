@@ -11,8 +11,9 @@
 </style>
 </head>
 <body>
-<p>Developer test page for the WebAssembly build (not the playground). Serve the repository
-root, e.g. <code>python3 -m http.server 8010</code>, and open
+<p>Developer test page for the WebAssembly build (not the playground), drawn through
+<code>web/js/pool.js</code>. Serve the repository root, e.g.
+<code>python3 -m http.server 8010 --bind 127.0.0.1</code>, and open
 <code>/dev/wasm-test/</code>. Test windows come from <code>tools/make-window.py</code>.</p>
 
 <fieldset>
@@ -40,14 +41,35 @@ root, e.g. <code>python3 -m http.server 8010</code>, and open
 <div id="log"></div>
 
 <script type="module">
+import { createPool } from "../../web/js/pool.js";
+
 const $ = (id) => document.getElementById(id);
 const cores = navigator.hardwareConcurrency || 4;
 for (const n of [1, 2, 4, 8, 16].filter((n) => n <= Math.max(cores, 4))) {
-  $("workers").add(new Option(n, n, false, n === Math.min(4, cores)));
+  $("workers").add(new Option(n, n, false, n === Math.min(8, cores)));
 }
-const pool = [];
-const worker = (i) =>
-  (pool[i] ??= new Worker(new URL("worker.js", import.meta.url), { type: "module" }));
+
+let pool = null;
+let poolSize = 0;
+let demName = null;
+// One at a time, so quick changes can't make two pools.
+let readying = Promise.resolve();
+const ready = () => (readying = readying.catch(() => {}).then(setUp));
+async function setUp() {
+  const n = +$("workers").value;
+  if (n !== poolSize) {
+    pool?.terminate();
+    pool = await createPool({ bindings: "../../pkg/terrain2image.js", workers: n });
+    poolSize = n;
+    demName = null;
+  }
+  const p = await preset($("preset").value);
+  if (demName !== $("preset").value) {
+    pool.setDem({ ...p.grid, elevations: new Float32Array(p.z) });
+    demName = $("preset").value;
+  }
+  return p;
+}
 
 const cache = new Map();
 async function preset(name) {
@@ -70,60 +92,47 @@ function withTime(scene, minutes) {
   return scene.replace(/^time = (\d{4}-\d\d-\d\d)T\d\d:\d\d:\d\d/m, (_, d) => `time = ${d}T${hhmm(minutes)}:00`);
 }
 
-let job = 0;
-async function draw(spp, w, h, id) {
-  const p = await preset($("preset").value);
-  const n = +$("workers").value;
-  const scene = withTime(p.scene, +$("time").value);
-  const step = Math.ceil(h / n);
-  const t0 = performance.now();
-  const parts = await Promise.all(
-    Array.from({ length: Math.ceil(h / step) }, (_, i) => new Promise((ok, fail) => {
-      const wk = worker(i);
-      // A worker answers in order, so skip any answer left over from an older render.
-      wk.onmessage = ({ data }) => {
-        if (data.id !== id) return;
-        data.error ? fail(new Error(data.error)) : ok(data);
-      };
-      const z = p.z.slice(0);
-      wk.postMessage({
-        id, scene, grid: p.grid, z, land: p.land, sea: p.sea,
-        width: w, height: h, spp, stage: $("stage").value,
-        y0: i * step, y1: Math.min(h, (i + 1) * step),
-      }, [z]);
-    })),
-  );
-  if (id !== job) return null;
+// Draw one pass band by band as the bands arrive. A refinement starts from the preview
+// scaled up, so the picture never goes blank.
+let shown = null;
+async function draw(p, spp, w, h) {
   const c = $("c");
-  [c.width, c.height] = [w, h];
   const ctx = c.getContext("2d");
-  for (const b of parts) {
-    ctx.putImageData(new ImageData(new Uint8ClampedArray(b.px), w, b.y1 - b.y0), 0, b.y0);
-  }
-  return {
-    wall: (performance.now() - t0) / 1000,
-    setup: Math.max(...parts.map((b) => b.setup)) / 1000,
-    band: Math.max(...parts.map((b) => b.render)) / 1000,
-  };
+  const r = await pool.render({
+    scene: withTime(p.scene, +$("time").value), land: p.land, sea: p.sea,
+    width: w, height: h, spp, stage: $("stage").value,
+    onBand: (b) => {
+      if (c.width !== w || c.height !== h) {
+        const prev = shown;
+        [c.width, c.height] = [w, h];
+        if (prev) ctx.drawImage(prev, 0, 0, w, h);
+      }
+      ctx.putImageData(new ImageData(b.rgba, b.width), 0, b.y0);
+    },
+  });
+  if (!r.cancelled) shown = await createImageBitmap(c);
+  return r;
 }
 
 async function run() {
-  const id = ++job;
-  const [w, h] = $("size").value.split("x").map(Number);
-  const spp = +$("spp").value;
   $("clock").textContent = hhmm(+$("time").value);
   const lines = [];
-  const fmt = (label, t) => `${label}: ${t.wall.toFixed(2)} s wall (setup ${t.setup.toFixed(2)} s, slowest band ${t.band.toFixed(2)} s)`;
+  const fmt = (label, t) => `${label}: ${(t.ms / 1000).toFixed(2)} s wall (${t.bands} bands, ` +
+    `setup ${(t.setupMs / 1000).toFixed(2)} s, terrain ${t.rebuilt ? "built" : "kept"})`;
   try {
+    const p = await ready();
+    const [w, h] = $("size").value.split("x").map(Number);
+    const spp = +$("spp").value;
     if ($("preview").checked && spp > 1) {
-      const t = await draw(1, Math.round(w / 2), Math.round(h / 2), id);
-      if (!t) return;
-      lines.push(fmt(`preview ${Math.round(w / 2)}×${Math.round(h / 2)}, 1 spp`, t));
+      const [pw, ph] = [Math.round(w / 2), Math.round(h / 2)];
+      const t = await draw(p, 1, pw, ph);
+      if (t.cancelled) return;
+      lines.push(fmt(`preview ${pw}×${ph}, 1 spp`, t));
       $("log").textContent = lines.join("\n");
     }
-    const t = await draw(spp, w, h, id);
-    if (!t) return;
-    lines.push(fmt(`full ${w}×${h}, ${spp} spp, ${$("workers").value} workers`, t));
+    const t = await draw(p, spp, w, h);
+    if (t.cancelled) return;
+    lines.push(fmt(`full ${w}×${h}, ${spp} spp, ${poolSize} workers`, t));
   } catch (e) {
     lines.push(`error: ${e.message}`);
   }
