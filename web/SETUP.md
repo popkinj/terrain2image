@@ -203,6 +203,24 @@ distribution and runs up the CloudFront bill. Written 2026-12-11. "(verified)"
 here means a page named under Sources was read that day; quoted words are the
 page's. Console labels not marked are from memory and may differ.
 
+### Recommendation: spend nothing
+
+The aim is a lower bill, so the paid web ACL in A and B is **not**
+recommended. Two routes cost $0:
+
+1. **CloudFront Free flat-rate plan** (first choice, see B). $0 a month, "No
+   overage charges", and the WAF with IP-based rate limiting is included, so
+   the rule in A can be added at no charge. Traffic cannot raise the bill.
+   Check two things when setting it up: that the plan accepts three origins,
+   and what AWS does once the 100 GB / 1M request allowance is passed.
+2. **Pay-as-you-go with no WAF.** The always-free 1 TB and 10M requests a
+   month cover roughly 40,000 to 125,000 views. Add only the free budget
+   alert in C. The bill is $0 in normal use but open-ended under abuse, and
+   the alert is hours late.
+
+Section A describes the rate rule for route 1. The pay-as-you-go WAF prices
+in B are kept only so the paid option is on record.
+
 ### A. WAF web ACL with a per-IP rate limit
 
 - Where it lives
