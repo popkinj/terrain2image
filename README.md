@@ -6,7 +6,7 @@ Render an oblique, sun-lit, elevation-coloured view of a digital elevation model
 
 You give it a GeoTIFF DEM and a short scene file that says where the camera is and where the sun is. It traces a ray through every pixel into the terrain. Ground is coloured by elevation and lit by the sun, with cast shadows, and by the sky. Below sea level, the sea floor is seen *through* water that reflects the sky and absorbs red light faster than blue, so depth reads as colour: turquoise shelves and navy trenches.
 
-It was written for [Little Earth](https://littleearth.ca/). The Field Note [Seeing Through the Strait](https://littleearth.ca/blog/seeing-through-the-strait/) shows what it makes of Vancouver Island, with the command and scene file behind every picture.
+It was written for [Little Earth](https://littleearth.ca/). The Field Note [Seeing Through the Salish Sea](https://littleearth.ca/blog/seeing-through-the-strait/) shows what it makes of Vancouver Island, with the command and scene file behind every picture.
 
 ## Build
 
