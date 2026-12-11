@@ -16,7 +16,7 @@
 <link rel="icon" type="image/png" sizes="192x192" href="img/android-chrome-192x192.png">
 <link rel="apple-touch-icon" sizes="180x180" href="img/apple-touch-icon-180x180.png">
 <link rel="stylesheet" href="css/fonts.css?v=1">
-<link rel="stylesheet" href="css/page.css?v=1">
+<link rel="stylesheet" href="css/page.css?v=2">
 </head>
 <body>
 
@@ -33,17 +33,18 @@
 
   <section class="sheet" aria-label="The picture">
     <div class="neatline">
-      <div class="plate">
+      <div class="plate" id="plate-wrap" data-state="ready">
         <picture><source media="(prefers-color-scheme: light)" srcset="img/default-paper.webp"><img id="still" src="img/default-night.webp" width="1280" height="720" alt="Oblique relief view of Vancouver Island from the north-east, drawn by terrain2image"></picture>
         <canvas id="plate" width="1280" height="720" hidden role="img" aria-label="Relief view of the chosen place"></canvas>
+        <button class="redraw" type="button" id="redraw" hidden><span class="btn btn--go">Draw this view</span></button>
+        <div class="working" id="working" hidden><span class="spinner" aria-hidden="true"></span><span id="progress" role="status"></span></div>
       </div>
     </div>
     <p class="sheet__credit">
-      <span class="status" id="status-wrap"><span class="spinner" aria-hidden="true"></span><span id="status" role="status"></span></span>
+      <span id="status" role="status"></span>
       <span id="where"></span>
     </p>
     <div class="actions" id="actions" hidden>
-      <button class="btn btn--go" type="button" id="full">Render full quality</button>
       <button class="btn btn--line" type="button" id="save-png">Save picture</button>
       <button class="btn btn--line" type="button" id="copy-link">Copy link to this view</button>
     </div>
@@ -90,6 +91,6 @@
   <p>© 2026 Little Earth Spatial Programming Inc.</p>
 </footer>
 
-<script type="module" src="js/app.js?v=1"></script>
+<script type="module" src="js/app.js?v=2"></script>
 </body>
 </html>

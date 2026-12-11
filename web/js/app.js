@@ -11,7 +11,6 @@ const SAY = {
   starting: "Starting the renderer",
   fetching: (done, total) => `Fetching elevation: ${done} of ${total} pieces`,
   building: "Building the terrain",
-  preview: "Drawing a preview",
   drawing: (w, h, spp) => `Drawing ${w} × ${h} at ${spp} ${spp === 1 ? "sample" : "samples"} a pixel`,
   drawn: (w, h, spp, s) => `${w} × ${h} at ${spp} ${spp === 1 ? "sample" : "samples"} a pixel, drawn in ${s} s`,
   tooWide: "This view is wider than the elevation that can be loaded, so its edges are cut off.",
@@ -30,7 +29,7 @@ const small = (navigator.deviceMemory ?? 8) <= 4 || matchMedia("(max-width: 760p
 const MAX_CELLS = small ? 1024 : 2048;
 const WORKERS = Math.min(small ? 4 : 8, cores);
 const SEA = -500;
-const SIZES = { preview: [640, 360, 1], refine: [1280, 720, 4], full: [1600, 900, 16] };
+const SIZE = [1280, 720, 4]; // width, height, samples a pixel
 
 // ---- the view: everything the picture depends on, and what the link carries ----
 
@@ -135,9 +134,11 @@ function wireControls() {
       view.stage = $("stage").value;
     }
     writeLink();
-    draw();
+    // Nothing is drawn until asked for, so several things can be changed first.
+    setState("stale");
   });
-  $("full").addEventListener("click", () => draw("full"));
+  $("controls").addEventListener("submit", () => state === "stale" && draw());
+  $("redraw").addEventListener("click", () => draw());
   $("save-png").addEventListener("click", savePicture);
   $("copy-link").addEventListener("click", async () => {
     writeLink();
@@ -149,6 +150,7 @@ function wireControls() {
     }
   });
   addEventListener("hashchange", () => {
+    if (state === "busy") return;
     readLink();
     showControls();
     draw();
@@ -157,13 +159,27 @@ function wireControls() {
 
 // ---- status ----
 
-let busyCount = 0;
-function busy(on) {
-  busyCount += on ? 1 : -1;
-  $("status-wrap").classList.toggle("busy", busyCount > 0);
-  document.documentElement.dataset.state = busyCount > 0 ? "busy" : "idle";
+/**
+ * "ready": the picture is the view the controls show. "stale": a control has changed,
+ * the picture is blurred and is one big button that draws. "busy": working, the picture
+ * blurred under the spinner and its progress line, and the controls switched off.
+ */
+let state = "busy";
+function setState(to) {
+  state = to;
+  $("plate-wrap").dataset.state = to;
+  $("redraw").hidden = to !== "stale";
+  $("working").hidden = to !== "busy";
+  if (to !== "busy") progress("");
+  for (const f of $("controls").querySelectorAll("fieldset")) f.disabled = to === "busy";
+  $("save-png").disabled = to !== "ready";
+  $("copy-link").disabled = to === "busy";
+  document.documentElement.dataset.state = to === "busy" ? "busy" : "idle";
 }
+/** The line under the picture: what was drawn, or what went wrong. */
 const say = (text) => ($("status").textContent = text);
+/** The line under the spinner. */
+const progress = (text) => ($("progress").textContent = text);
 
 // ---- elevation ----
 
@@ -219,7 +235,7 @@ async function ensureWindow(v, mine) {
   fetching = null;
   if (loaded?.key === key && stillCovers(loaded, v, MAX_CELLS, loaded.products)) return true;
   const abort = (fetching = new AbortController());
-  say(SAY.fetching(0, "…"));
+  progress(SAY.fetching(0, "…"));
   let products = ["glo30", "glo90"];
   let w = windowFor(v, MAX_CELLS, products);
   if (w.product === "glo30" && !(await fineIsWhole(v, w))) {
@@ -231,12 +247,12 @@ async function ensureWindow(v, mine) {
     product: w.product, lon: v.lon, lat: v.lat, heading: w.bearing, ahead: w.ahead,
     cells: w.cells, cell: w.cell, sea: SEA, mask: await mask(w.product === "glo30" ? "30" : "90"),
     signal: abort.signal,
-    onProgress: ({ done, total }) => mine === run && say(SAY.fetching(done, total)),
+    onProgress: ({ done, total }) => mine === run && progress(SAY.fetching(done, total)),
   });
   if (mine !== run || abort.signal.aborted) return false;
   let top = 0;
   for (const z of win.elevations) if (z > top) top = z;
-  say(SAY.building);
+  progress(SAY.building);
   pool.setDem({ ...win, nodata: null });
   loaded = { ...win, key, box: w.box, product: w.product, products, top, covers: w.covers };
   return true;
@@ -282,28 +298,26 @@ async function pass(v, win, scene, colours, [width, height, spp]) {
   return r;
 }
 
-async function draw(quality = "refine") {
+async function draw() {
   if (!pool) return;
   const mine = ++run;
   // This draw's own copy of the view: the controls may move on while it works.
   const v = { ...view };
-  busy(true);
+  let ok = false;
+  setState("busy");
+  say("");
   try {
     if (!(await ensureWindow(v, mine))) return;
     const win = loaded;
     const scene = sceneFor(v);
     const colours = await rampsFor(v.look, win.top);
     if (mine !== run) return;
-    if (quality === "refine") {
-      say(SAY.preview);
-      if ((await pass(v, win, scene, colours, SIZES.preview)).cancelled || mine !== run) return;
-    }
-    const size = SIZES[quality];
-    say(SAY.drawing(...size));
-    const r = await pass(v, win, scene, colours, size);
+    progress(SAY.drawing(...SIZE));
+    const r = await pass(v, win, scene, colours, SIZE);
     if (r.cancelled || mine !== run) return;
-    const done = SAY.drawn(...size, (r.ms / 1000).toFixed(1));
+    const done = SAY.drawn(...SIZE, (r.ms / 1000).toFixed(1));
     say(win.covers ? done : `${done}. ${SAY.tooWide}`);
+    ok = true;
     document.documentElement.dataset.drawn = `${mine}`;
   } catch (e) {
     if (e.name === "AbortError" || mine !== run) return;
@@ -311,7 +325,8 @@ async function draw(quality = "refine") {
     say(e instanceof TypeError || /HTTP \d+/.test(e.message) ? SAY.noData : SAY.failed(e.message));
     document.documentElement.dataset.drawn = "error";
   } finally {
-    busy(false);
+    // After a failure the picture stays a button, to try again.
+    if (mine === run) setState(ok ? "ready" : "stale");
   }
 }
 
@@ -336,22 +351,21 @@ async function start() {
   wireControls();
   readLink();
   showControls();
-  busy(true);
-  say(SAY.starting);
+  setState("busy");
+  progress(SAY.starting);
   try {
     if (typeof WebAssembly !== "object" || typeof Worker !== "function") throw new Error("no WebAssembly");
     await init();
     pool = await createPool({ bindings: "pkg/terrain2image.js", workers: WORKERS });
   } catch (e) {
     console.error(e);
+    setState("ready");
     say(SAY.noWasm);
-    busy(false);
     return;
   }
   $("controls").hidden = false;
   $("actions").hidden = false;
   writeLink();
-  busy(false);
   draw();
 }
 
