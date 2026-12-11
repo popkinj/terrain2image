@@ -7,8 +7,8 @@ needed. `deploy.sh` (repo root) handles every deploy after this setup.
 
 Placeholders used below:
 
-- `<SUBDOMAIN>.littleearth.ca` is the playground hostname (not decided)
-- `<BUCKET>` is the new bucket name
+- `terrain2image.littleearth.ca` is the playground hostname (not decided)
+- `terrain2image` is the new bucket name
 - `<DIST_ID>` is the CloudFront distribution ID
 - `<ACCOUNT_ID>` is the AWS account ID
 

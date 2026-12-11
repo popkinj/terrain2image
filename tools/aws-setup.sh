@@ -18,7 +18,7 @@ set -euo pipefail
 # work: see "Abuse and cost limits" in web/SETUP.md.
 
 HOST="terrain2image.littleearth.ca"     # the playground hostname
-BUCKET="terrain2image-playground"       # must be unused in all of S3; change if taken
+BUCKET="terrain2image"                  # must be unused in all of S3; change if taken
 REGION="ca-west-1"                      # the bucket's region (Skywatch's)
 PRICE_CLASS="PriceClass_100"            # North America and Europe edges; PriceClass_All for everywhere
 
