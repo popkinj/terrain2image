@@ -232,11 +232,23 @@ Their DEMs are not in the repository. They were made from the data below, along 
 
 ![Looking west across Vancouver Island under a low winter sun, from the Strait of Georgia over the Arrowsmith range and Alberni Inlet to Barkley Sound](images/coast-to-coast.jpg)
 
+## In the browser
+
+The same renderer, built as WebAssembly, runs at [terrain2image.littleearth.ca](https://terrain2image.littleearth.ca/). You pick a place, the sun and the camera, and the page draws the view in your browser. A picture drawn there is pixel for pixel what the command line draws from the same scene and elevations.
+
+- **Elevation.** The page reads the [Copernicus DEM](https://registry.opendata.aws/copernicus-dem/) (GLO-30 and GLO-90) with range requests and resamples a window around the view to a UTM grid. That data has no sea floor, so the sea is drawn as a flat colour.
+- **Build it.** `wasm-pack build --target web --no-default-features --features wasm` writes the package to `pkg/`.
+- **Run it locally.** `python3 tools/dev-serve.py` serves [`web/`](web/) and `pkg/` at `http://127.0.0.1:8010/` and passes elevation requests through to the Copernicus buckets.
+- **Host it.** The page is static files. [`web/SETUP.md`](web/SETUP.md) describes the S3 and CloudFront setup, `tools/aws-setup.sh` does it step by step, and `deploy.sh` uploads.
+- **Check it.** [`dev/page/`](dev/page/) compares the page's canvas with the command line. [`dev/cop/`](dev/cop/) checks the Copernicus reader against GDAL.
+
 ## Data
 
 The Vancouver Island renders use the provincial DEM and LiDAR from [DataBC](https://www2.gov.bc.ca/gov/content/data/geographic-data-services/topographic-data/elevation) for land and [Non-Navigational (NONNA) bathymetry](https://open.canada.ca/data/en/dataset/d3881c4c-650d-4070-bf9b-1e00aabf0a1d) from the Canadian Hydrographic Service for the sea floor. NONNA is not for navigation, and neither are these pictures.
 
 The renders contain information licensed under the Open Government Licence – British Columbia and the Open Government Licence – Canada.
+
+The browser page uses the Copernicus DEM; its notice is in the page's footer.
 
 ## Licence
 

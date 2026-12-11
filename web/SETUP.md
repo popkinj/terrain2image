@@ -5,22 +5,32 @@ read from the public Copernicus DEM buckets through two extra CloudFront
 origins, so the browser only ever talks to one hostname and no CORS headers are
 needed. `deploy.sh` (repo root) handles every deploy after this setup.
 
+**As built (2026-12-11):** the playground is live at
+https://terrain2image.littleearth.ca/. It was set up with
+`tools/aws-setup.sh`, which does steps 1 to 4 below from the command line
+(`plan` prints what each step would send and calls nothing; then `whoami`,
+`cert`, `cert-status`, `bucket`, `distribution`, `status`) and records what it
+made in the gitignored `deploy.env`. The console steps below describe the same
+setup by hand. Bucket region `ca-west-1`, price class `PriceClass_100`
+(North America and Europe edges).
+
 Placeholders used below:
 
-- `terrain2image.littleearth.ca` is the playground hostname (not decided)
+- `terrain2image.littleearth.ca` is the playground hostname
 - `terrain2image` is the new bucket name
 - `<DIST_ID>` is the CloudFront distribution ID
 - `<ACCOUNT_ID>` is the AWS account ID
 
 Statuses: "(verified)" means checked against the AWS documentation page named
 in "Sources" at the end, on 2026-12-10. "(UNVERIFIED)" means not confirmed.
+"(seen live)" means checked against the running site on 2026-12-11.
 
 
 ## 1. S3 bucket (private)
 
 - S3 console, Create bucket
-  - Name `<BUCKET>`, a new bucket
-  - Region: any; the same region as Skywatch is fine
+  - Name `terrain2image`, a new bucket
+  - Region: any; `ca-west-1` is used
   - Block all public access: leave ON (all four boxes)
   - Versioning, encryption: defaults
 - Do not enable static website hosting (OAC does not work with the website
@@ -29,8 +39,8 @@ in "Sources" at the end, on 2026-12-10. "(UNVERIFIED)" means not confirmed.
 ## 2. Distribution, Origin Access Control
 
 - CloudFront console, Create distribution
-  - Origin domain: pick `<BUCKET>` from the list (the S3 REST endpoint, e.g.
-    `<BUCKET>.s3.<region>.amazonaws.com`)
+  - Origin domain: pick `terrain2image` from the list (the S3 REST endpoint, e.g.
+    `terrain2image.s3.<region>.amazonaws.com`)
   - Origin access: "Origin access control settings (recommended)" (verified).
     Create a new OAC; signing behaviour "Sign requests (recommended)"
     (verified)
@@ -54,7 +64,7 @@ in "Sources" at the end, on 2026-12-10. "(UNVERIFIED)" means not confirmed.
       "Effect": "Allow",
       "Principal": { "Service": "cloudfront.amazonaws.com" },
       "Action": "s3:GetObject",
-      "Resource": "arn:aws:s3:::<BUCKET>/*",
+      "Resource": "arn:aws:s3:::terrain2image/*",
       "Condition": {
         "StringEquals": {
           "AWS:SourceArn": "arn:aws:cloudfront::<ACCOUNT_ID>:distribution/<DIST_ID>"
@@ -68,8 +78,7 @@ in "Sources" at the end, on 2026-12-10. "(UNVERIFIED)" means not confirmed.
   Paste it into the bucket's Permissions, Bucket policy. Read-only for
   CloudFront; uploads are done by your own IAM credentials via `deploy.sh`.
 - If you ever need to read objects as a listing: with only `s3:GetObject`, a
-  missing key returns 403, not 404, to viewers. (UNVERIFIED in this exact
-  setup; it is S3's documented behaviour without `s3:ListBucket`.)
+  missing key returns 403, not 404, to viewers (seen live).
 
 ## 3. Two extra origins and behaviours (the DEM proxy)
 
@@ -102,10 +111,9 @@ mention). Add to the same distribution:
     always processed last (verified). Order only matters between
     overlapping patterns; these two do not overlap each other.
 - Why no CORS configuration: the page requests
-  `https://<SUBDOMAIN>.littleearth.ca/Copernicus_DSM_COG_...tif`, the same
-  origin as the page, so the browser applies no CORS check. (Reasoning from
-  the same-origin rule; not tested against a live distribution: UNVERIFIED
-  until the first deploy.)
+  `https://terrain2image.littleearth.ca/Copernicus_DSM_COG_...tif`, the same
+  origin as the page, so the browser applies no CORS check (seen live: the
+  page draws with no CORS configuration anywhere).
 - Range requests (verified from the "range GETs" page)
   - The `Range` header is not part of the `CachingOptimized` cache key
     (that policy includes no headers except normalised `Accept-Encoding`).
@@ -118,28 +126,28 @@ mention). Add to the same distribution:
   - `image/tiff` is not on CloudFront's compressible content-type list
     (checked on the compression page), so the Accept-Encoding part of the
     cache key does not split the cache for these files.
-  - UNVERIFIED: how well partial-range cache hits behave under many small
-    ragged ranges of a 30 MB COG in practice. The first real session will
-    show it: `x-cache: Hit from cloudfront` on repeat requests is the check.
+  - Seen live: a repeated range request, and a different range of a tile
+    already fetched, both come back `206` with `x-cache: Hit from cloudfront`.
+    How well this holds under many ragged ranges from many visitors has not
+    been measured.
 - Missing tiles (ocean) return an error from the bucket. The dev server saw
-  404 for a missing key; through CloudFront a missing key in a public bucket
-  should also come back 404 (UNVERIFIED). The page should use
-  `web/data/cop90-tiles.bin` and `cop30-tiles.bin` to avoid asking for tiles
-  that do not exist.
+  404 for a missing key, and through CloudFront it is also 404 (seen live).
+  The page uses `web/data/cop90-tiles.bin` and `cop30-tiles.bin` to avoid
+  asking for tiles that do not exist.
 
 ## 4. Certificate and hostname
 
 - ACM, Request certificate, **in us-east-1 (N. Virginia)**. CloudFront only
   uses ACM certificates from that region (verified).
-  - Domain `<SUBDOMAIN>.littleearth.ca`, validation method DNS
+  - Domain `terrain2image.littleearth.ca`, validation method DNS
   - ACM shows a CNAME name and value to create for validation
 - DNS host: add that validation CNAME record exactly as shown. Wait
   for the certificate status "Issued" (UNVERIFIED how long; usually
   minutes).
 - CloudFront distribution, Settings, Edit
-  - Alternate domain name: `<SUBDOMAIN>.littleearth.ca`
+  - Alternate domain name: `terrain2image.littleearth.ca`
   - Custom SSL certificate: choose the ACM one
-- DNS host: add a CNAME for `<SUBDOMAIN>` pointing at the
+- DNS host: add a CNAME for `terrain2image` pointing at the
   distribution's `dNNNNNNNNNNNN.cloudfront.net` domain (shown on the
   distribution page).
 - Console field labels in this section are written from the documented
@@ -147,13 +155,21 @@ mention). Add to the same distribution:
 
 ## 5. Fill in deploy.sh and deploy
 
-- Edit the three placeholders at the top of `deploy.sh`: `BUCKET`,
-  `DISTRIBUTION_ID`, `SITE_HOST`.
-- Needs the AWS CLI with credentials that may write to `<BUCKET>` and call
+- `deploy.sh` reads the bucket, distribution ID and hostname from
+  `deploy.env` beside it, which `tools/aws-setup.sh` writes. `deploy.env` is
+  gitignored, so copy it into any other checkout you deploy from. After a
+  setup by hand, write it yourself with `BUCKET_MADE`, `SITE_HOST_MADE` and
+  `DISTRIBUTION_ID`, or edit the three placeholders at the top of `deploy.sh`.
+- Needs the AWS CLI with credentials that may write to `terrain2image` and call
   `cloudfront:CreateInvalidation` and `cloudfront:GetInvalidation` on the
   distribution.
-- Build the wasm package first (`pkg/` must exist), then
+- Build the wasm package first (`pkg/` must exist:
+  `wasm-pack build --target web --no-default-features --features wasm`), then
   `./deploy.sh --dry-run`, then `./deploy.sh`.
+- A deploy syncs `web/` and `pkg/` (never `*.md` or dotfiles), stamps the
+  `.wasm` as `application/wasm`, sends everything with
+  `Cache-Control: no-cache`, invalidates the distribution and then fetches the
+  live site to check it.
 
 ## Cost note (pay-as-you-go prices, read 2026-12-10)
 
@@ -172,29 +188,29 @@ From the CloudFront pay-as-you-go pricing page:
 - S3 for the app files: a few MB of storage and the GETs from cache misses,
   cents per month. Not priced here (S3 pricing page not checked).
 
-Per-view figures are **measured** by the playground work (table in
-`dev/cop/README.md` on the `wasm-playground` branch): about 3.5 to 9.5 MB with
-a 1024-cell window and 12 to 23 MB with a 2048-cell window (GLO-90), roughly
-4 to 55 tile requests plus as many 16 KB header requests per view. The
-examples below use 4 MB and 25 MB per view and about 10 to 110 requests per
-view (add roughly 1 to 2 MB of page and wasm on a first visit):
+Per-view figures are **measured** on the page as shipped (one 1280 by 720
+picture per press of Refresh): 7 to 29 MB of elevation data in 4 to 26
+requests for the built-in places, and up to about 180 requests for the widest
+view. The window-by-window table is in `dev/cop/README.md`. The examples below
+use 8 MB and 25 MB per view (add roughly 1 MB of page and wasm on a first
+visit):
 
-- 10,000 views a month: 40 GB at 4 MB, 250 GB at 25 MB. Both inside the free
+- 10,000 views a month: 80 GB at 8 MB, 250 GB at 25 MB. Both inside the free
   1 TB. No charge.
-- Free transfer runs out at about 250,000 views a month at 4 MB, or about
+- Free transfer runs out at about 125,000 views a month at 8 MB, or about
   40,000 at 25 MB (1 TB = 1,024 GB).
-- 100,000 views a month at 4 MB: about 400 GB, free. At 25 MB: about 2.5 TB,
+- 100,000 views a month at 8 MB: about 800 GB, free. At 25 MB: about 2.5 TB,
   so roughly 1.5 TB billable, about $130 (1,536 GB at $0.085).
-- Requests: 10 to 110 per view. At 100,000 views that is 1 to 11 million, so
-  the 10 million free requests are reached only at the top of the range; the
-  overage is then about $0.01 per 10,000 (about $1 per million).
+- Requests: 4 to 180 per view, usually under 30. At 100,000 views that is
+  usually under 3 million, inside the 10 million free requests; the overage is
+  about $0.01 per 10,000 (about $1 per million).
 - Repeat views of the same tile hit the edge cache, so real transfer to
   viewers is unchanged but traffic to the Copernicus buckets falls.
 - CloudFront also now sells flat-rate plans with no overage charges; see
   "Abuse and cost limits" below. Pay-as-you-go is what the numbers above
   assume.
-- Exact bills depend on viewer location and price class (UNVERIFIED which
-  price class Skywatch uses); prices outside North America are higher.
+- Exact bills depend on viewer location and price class (this distribution
+  uses `PriceClass_100`); prices outside North America are higher.
 
 ## Abuse and cost limits
 
@@ -202,6 +218,9 @@ Worry: someone scripts thousands of distinct tile requests through the
 distribution and runs up the CloudFront bill. Written 2026-12-11. "(verified)"
 here means a page named under Sources was read that day; quoted words are the
 page's. Console labels not marked are from memory and may differ.
+
+**State on 2026-12-11:** the distribution has no web ACL attached and the
+account has no budget, so neither limit below is in place yet.
 
 ### Recommendation: spend nothing
 
@@ -348,7 +367,14 @@ actually happens.
 
 ## Open questions for you
 
-- Hostname: `<SUBDOMAIN>` is not decided.
+- The cost limit: Free flat-rate plan with the rate rule, or a budget alert
+  (see "Abuse and cost limits"). Neither is set up yet.
+- Security headers: the site sends no `Strict-Transport-Security`,
+  `X-Content-Type-Options` or frame protection. CloudFront's managed
+  `SecurityHeadersPolicy` response headers policy would add them at no
+  charge. Low risk for a static page with no logins; not done.
+- The Free plan's unknowns in section B (how many origins it allows, and what
+  happens past its allowance).
 - Cross-origin isolation (COOP/COEP) is not needed: the playground uses plain
   workers, each with its own copy of the data, and no SharedArrayBuffer or
   wasm threads.

@@ -1,7 +1,8 @@
 # GA: speed and fidelity of the WebAssembly build (2026-12-10)
 
-Branch `wasm-playground` (worktree `~/terrain2image-wasm`), uncommitted.
-Measured on sol (16 cores). Nothing here has been tried on a laptop or a phone yet.
+Written on the `wasm-playground` branch, since merged into `main`. This is the record of the
+first browser build; the page that shipped is in `web/` and its checks are in `dev/page/`.
+Measured on sol (16 cores). Nothing here was tried on a laptop or a phone.
 
 ## What changed
 
