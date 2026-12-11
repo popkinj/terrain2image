@@ -5,8 +5,7 @@ import init, { Source } from "../pkg/terrain2image.js";
 import { createPool } from "./pool.js";
 import { loadMask, loadWindow } from "./source.js";
 import { stillCovers, windowFor } from "./view.js";
-import { ELEVATION_NOTICE, LOOKS, PLACES, STAGES, sceneFor, stretchRamp } from "./scenes.js";
-import { geotiff, zip } from "./export.js";
+import { LOOKS, PLACES, STAGES, sceneFor, stretchRamp } from "./scenes.js";
 
 const SAY = {
   starting: "Starting the renderer",
@@ -21,7 +20,6 @@ const SAY = {
   noWasm: "This browser can't run the renderer, so the picture above is one made earlier.",
   copied: "Link copied",
   notCopied: "Couldn't copy the link; it is in the address bar.",
-  packing: "Packing the scene and elevation",
   compass: ["north", "north-east", "east", "south-east", "south", "south-west", "west", "north-west"],
 };
 
@@ -141,7 +139,6 @@ function wireControls() {
   });
   $("full").addEventListener("click", () => draw("full"));
   $("save-png").addEventListener("click", savePicture);
-  $("save-scene").addEventListener("click", saveScene);
   $("copy-link").addEventListener("click", async () => {
     writeLink();
     try {
@@ -257,7 +254,8 @@ async function rampsFor(look, top) {
 const canvas = $("plate");
 const ctx = canvas.getContext("2d");
 let run = 0;
-/** What the canvas holds once a pass has finished: the view, colours and window it was drawn from. */
+/** What the canvas holds once a pass has finished: the view, colours and window it was drawn
+ * from (dev/page/archive.js turns these into files for the command line). */
 let shown = null;
 let previous = null;
 
@@ -332,35 +330,6 @@ function savePicture() {
   if (shown) canvas.toBlob((b) => download(b, `${fileStem()}.png`), "image/png");
 }
 
-/** The picture on the page as files the command line turns back into the same picture. */
-function sceneArchive() {
-  const scene = sceneFor(shown.scene, {
-    dem: "elevation.tif", picture: "picture.png", land: "land.txt", sea: "sea.txt",
-    width: shown.width, height: shown.height, spp: shown.spp,
-  });
-  const stage = shown.scene.stage === "haze" ? "" : ` --stage ${shown.scene.stage}`;
-  return zip([
-    { name: "scene.toml", data: `# ${shown.scene.name}, from the terrain2image playground.\n# Draw it again with: terrain2image scene.toml${stage}\n${scene}` },
-    { name: "land.txt", data: shown.colours.land },
-    { name: "sea.txt", data: shown.colours.sea },
-    { name: "elevation.tif", data: geotiff(shown.window) },
-    { name: "NOTICE.txt", data: ELEVATION_NOTICE },
-  ]);
-}
-
-async function saveScene() {
-  if (!shown) return;
-  busy(true);
-  say(SAY.packing);
-  await new Promise((r) => setTimeout(r, 30)); // let the status show before the work
-  try {
-    download(sceneArchive(), `${fileStem()}.zip`);
-    say("");
-  } finally {
-    busy(false);
-  }
-}
-
 // ---- start ----
 
 async function start() {
@@ -387,6 +356,6 @@ async function start() {
 }
 
 // For checks driven from outside the page (dev/page/).
-globalThis.terrain2image = { view, sceneArchive, shown: () => shown, loaded: () => loaded };
+globalThis.terrain2image = { shown: () => shown, loaded: () => loaded };
 
 start();

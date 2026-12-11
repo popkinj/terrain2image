@@ -1,6 +1,6 @@
 // Drive the playground page in a headless Chrome (its own throwaway profile): open a
-// view by its link, wait for the picture, and save the canvas and the page's own
-// "scene and elevation" zip, so the command line can be asked for the same picture.
+// view by its link, wait for the picture, and save the canvas and a zip of its scene
+// and elevation (built by archive.js from what the page drew), so the command line can be asked for the same picture.
 //
 //   python3 tools/dev-serve.py 8010 &
 //   node dev/page/check.mjs http://127.0.0.1:8010 OUT_DIR ['#place=rainier&…' …]
@@ -79,8 +79,8 @@ try {
     else {
       const png = await js(`document.getElementById("plate").toDataURL("image/png")`);
       writeFileSync(join(out, `${n}.png`), Buffer.from(png.split(",")[1], "base64"));
-      const zip = await js(`new Promise((ok) => { const r = new FileReader();
-        r.onload = () => ok(r.result.split(",")[1]); r.readAsDataURL(terrain2image.sceneArchive()); })`);
+      const zip = await js(`import("/dev/page/archive.js").then((m) => new Promise((ok) => { const r = new FileReader();
+        r.onload = () => ok(r.result.split(",")[1]); r.readAsDataURL(m.sceneArchive(terrain2image.shown())); }))`);
       writeFileSync(join(out, `${n}.zip`), Buffer.from(zip, "base64"));
     }
     if (process.env.SHOT) {
