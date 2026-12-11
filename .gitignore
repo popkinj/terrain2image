@@ -3,3 +3,4 @@
 /out
 *.aux.xml
 /work
+deploy.env

@@ -12,12 +12,21 @@ set -euo pipefail
 #   web/*  -> s3://$BUCKET/        (index.html, js/, data/, ...)
 #   pkg/*  -> s3://$BUCKET/pkg/    (wasm-pack output)
 #
-# One-time AWS setup is in web/SETUP.md. Fill in the three placeholders below
-# once the bucket, distribution and hostname exist.
+# One-time AWS setup is in web/SETUP.md, or by tools/aws-setup.sh, which
+# records the bucket, distribution and hostname in deploy.env.
 
 BUCKET="REPLACE-ME-playground-bucket"
 DISTRIBUTION_ID="REPLACE-ME-DISTRIBUTION-ID"
 SITE_HOST="REPLACE-ME.example.com"        # the playground hostname, no scheme
+
+# tools/aws-setup.sh records what it created in deploy.env; that wins over the
+# placeholders above.
+if [[ -f "$(dirname "${BASH_SOURCE[0]}")/deploy.env" ]]; then
+  # shellcheck disable=SC1091
+  source "$(dirname "${BASH_SOURCE[0]}")/deploy.env"
+  BUCKET="${BUCKET_MADE:-$BUCKET}"
+  SITE_HOST="${SITE_HOST_MADE:-$SITE_HOST}"
+fi
 
 # Cache policy for deployed code. HTML/JS/WASM ship under STABLE, un-hashed
 # filenames, so with no explicit header browsers heuristically cache them and
