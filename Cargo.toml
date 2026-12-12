@@ -7,8 +7,12 @@ description = "Render oblique, sun-lit, elevation-coloured views of a DEM, sea f
 license = "MIT"
 authors = ["Jamie Popkin <popkinj@littleearth.ca>"]
 repository = "https://github.com/popkinj/terrain2image"
+homepage = "https://terrain2image.littleearth.ca/"
 keywords = ["gis", "dem", "terrain", "bathymetry", "rendering"]
 categories = ["science::geo", "rendering", "command-line-utilities"]
+# What goes to crates.io: the source and the ramps it builds in. Cargo.toml and
+# Cargo.lock always go. README images resolve to the GitHub repository there.
+include = ["/src", "/examples", "/ramps", "/README.md", "/LICENSE"]
 
 [lib]
 path = "src/lib.rs"

@@ -8,9 +8,15 @@ You give it a GeoTIFF DEM and a short scene file that says where the camera is a
 
 It was written for [Little Earth](https://littleearth.ca/). The Field Note [Seeing Through the Salish Sea](https://littleearth.ca/blog/seeing-through-the-strait/) shows what it makes of Vancouver Island, with the command and scene file behind every picture.
 
-## Build
+## Install
 
-terrain2image is written in Rust and needs Rust 1.85 or later. If you don't have Rust, install it with [rustup](https://rustup.rs/). Then:
+terrain2image is written in Rust and needs Rust 1.85 or later. If you don't have Rust, install it with [rustup](https://rustup.rs/). Then install it from [crates.io](https://crates.io/crates/terrain2image), which builds it and puts it in `~/.cargo/bin`, on your PATH:
+
+```sh
+cargo install terrain2image
+```
+
+Or build it from a clone:
 
 ```sh
 git clone https://github.com/popkinj/terrain2image
