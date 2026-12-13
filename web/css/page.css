@@ -226,6 +226,27 @@ button.btn:disabled { opacity: 0.5; cursor: default; }
   border: 1px solid var(--dim); border-radius: var(--round); padding: 0.45rem 0.6rem; width: 100%;
   min-height: 2.75rem;
 }
+/* the dropdowns' chevron, drawn to match Chrome's calendar icon in the Date field: as wide
+   (14 px), the same 2 px lines, the same inset from the right, and the same colour, white on
+   night and black on sand paper. A data URI can't read a custom property, so each grade has
+   its own copy. */
+.controls {
+  --chevron: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 14 8'%3E%3Cpath d='M1 1l6 6 6-6' fill='none' stroke='%23fff' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
+}
+@media (prefers-color-scheme: light) {
+  :root:not([data-theme="dark"]) .controls {
+    --chevron: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 14 8'%3E%3Cpath d='M1 1l6 6 6-6' fill='none' stroke='%23000' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
+  }
+}
+:root[data-theme="light"] .controls {
+  --chevron: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 14 8'%3E%3Cpath d='M1 1l6 6 6-6' fill='none' stroke='%23000' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
+}
+.controls select {
+  appearance: none;
+  background: var(--panel) var(--chevron) no-repeat right 0.85rem center / 0.875rem 0.5rem;
+  padding-right: 2.5rem;
+  cursor: pointer;
+}
 .controls input[type="range"] { width: 100%; accent-color: var(--act); min-height: 1.75rem; margin: 0; }
 .controls .note { font-size: var(--s-1); color: var(--dim); }
 
