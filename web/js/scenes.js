@@ -11,9 +11,9 @@ export const PLACES = [
   { id: "rainier", name: "Mount Rainier", lon: -121.76, lat: 46.85, heading: 160, pitch: 28, distance: 45000, date: "2026-07-15", time: "13:00", tz: "America/Los_Angeles" },
   { id: "grand-canyon", name: "Grand Canyon", lon: -112.1, lat: 36.1, heading: 331, pitch: 34, distance: 51000, date: "2026-10-15", time: "13:30", tz: "America/Phoenix" },
   { id: "valais", name: "Valais Alps", lon: 7.75, lat: 46.0, heading: 180, pitch: 30, distance: 70000, date: "2026-07-15", time: "13:00", tz: "Europe/Zurich" },
-  { id: "lofoten", name: "Lofoten", lon: 14.2, lat: 68.2, heading: 250, pitch: 30, distance: 90000, date: "2026-07-15", time: "13:00", tz: "Europe/Oslo" },
+  { id: "maui", name: "Maui, Hawaii", lon: -156.55, lat: 20.82, heading: 290, pitch: 16, distance: 69000, date: "2026-12-15", time: "16:00", tz: "Pacific/Honolulu" },
   { id: "fuji", name: "Mount Fuji", lon: 138.73, lat: 35.36, heading: 300, pitch: 25, distance: 50000, date: "2026-11-01", time: "09:00", tz: "Asia/Tokyo" },
-  { id: "aconcagua", name: "Aconcagua", lon: -70.01, lat: -32.65, heading: 250, pitch: 28, distance: 60000, date: "2026-01-15", time: "13:00", tz: "America/Argentina/Mendoza" },
+  { id: "doubtful-sound", name: "Doubtful Sound, Fiordland", lon: 167.02, lat: -45.37, heading: 130, pitch: 14, distance: 58000, date: "2026-02-15", time: "14:00", tz: "Pacific/Auckland" },
 ];
 
 /**
