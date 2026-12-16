@@ -40,7 +40,7 @@
   <section class="sheet" aria-label="The picture">
     <div class="neatline">
       <div class="plate" id="plate-wrap" data-state="ready">
-        <picture><source media="(prefers-color-scheme: light)" srcset="img/default-paper.webp"><img id="still" src="img/default-night.webp" width="1280" height="720" alt="Oblique relief view of Vancouver Island from the north-east, drawn by terrain2image"></picture>
+        <picture><img id="still" src="img/default-night.webp" width="1280" height="720" alt="Oblique relief view of the Grand Canyon from the south-south-east, drawn by terrain2image"></picture>
         <canvas id="plate" width="1280" height="720" hidden role="img" aria-label="Relief view of the chosen place"></canvas>
         <button class="redraw" type="button" id="redraw" hidden><span class="btn btn--go"><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M20 12a8 8 0 1 1-2.6-5.9"/><path d="M20 3.5v5h-5"/></svg>Refresh</span></button>
         <div class="working" id="working" hidden><span class="spinner" aria-hidden="true"></span><span id="progress" role="status"></span></div>
@@ -83,7 +83,6 @@
 
     <fieldset>
       <legend>Picture</legend>
-      <label class="field"><span>Colours</span><select id="look"></select></label>
       <label class="field"><span>Build it up</span><select id="stage"></select></label>
     </fieldset>
   </form>
@@ -97,6 +96,6 @@
   <p>© 2026 Little Earth Spatial Programming Inc.</p>
 </footer>
 
-<script type="module" src="js/app.js?v=2"></script>
+<script type="module" src="js/app.js?v=3"></script>
 </body>
 </html>

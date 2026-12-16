@@ -1,6 +1,9 @@
 // Drive the playground page in a headless Chrome (its own throwaway profile): open a
 // view by its link, wait for the picture, and save the canvas and a zip of its scene
 // and elevation (built by archive.js from what the page drew), so the command line can be asked for the same picture.
+// With no link, or a link to the still's view, the page must show the still and fetch no
+// elevation; the check then asks it to draw. Any other link it draws by itself; the check
+// prints which way each link opened.
 //
 //   python3 tools/dev-serve.py 8010 &
 //   node dev/page/check.mjs http://127.0.0.1:8010 OUT_DIR ['#place=rainier&…' …]
@@ -39,9 +42,11 @@ try {
   let id = 0;
   const waiting = new Map();
   const errors = [];
+  let tiles = 0; // elevation requests the page has made
   ws.onmessage = ({ data }) => {
     const m = JSON.parse(data);
     if (m.id) waiting.get(m.id)?.(m);
+    if (m.method === "Network.requestWillBeSent" && m.params.request.url.includes("/Copernicus_DSM_COG_")) tiles++;
     if (m.method === "Runtime.exceptionThrown") errors.push(m.params.exceptionDetails.exception?.description ?? m.params.exceptionDetails.text);
     if (m.method === "Runtime.consoleAPICalled" && m.params.type === "error") errors.push(m.params.args.map((a) => a.description ?? a.value).join(" "));
     if (m.method === "Network.loadingFailed" && !m.params.canceled) errors.push(`failed to load: ${m.params.errorText}`);
@@ -63,7 +68,28 @@ try {
 
   for (const [n, link] of links.entries()) {
     await send("Page.navigate", { url: "about:blank" });
+    const fetchedBefore = tiles;
     await send("Page.navigate", { url: `${base}/${link}` });
+    // With no link, or a link to the still's view, the page shows the still and fetches
+    // nothing; with a link to any other view it draws that view itself. Wait for the
+    // renderer to start and see which; on the still, ask it to draw.
+    let started = false;
+    for (let i = 0; i < 150 && !started; i++) {
+      await sleep(200);
+      started = await js(`!!globalThis.terrain2image && !document.getElementById("controls").hidden`);
+    }
+    await sleep(500);
+    const onStill = await js(`document.documentElement.dataset.state === "idle" && !document.documentElement.dataset.drawn`);
+    const entry = onStill ? "on the still" : "drawing by itself";
+    const wrong = !started ? "RENDERER DID NOT START"
+      : onStill && tiles > fetchedBefore ? "FETCHED ELEVATION WHILE SHOWING THE STILL"
+      : !link && !onStill ? "DREW BY ITSELF WITH NO LINK" : "";
+    if (wrong) {
+      failed = true;
+      console.log(`== ${n} ${link || "(default view)"}\n${wrong}`);
+      continue;
+    }
+    if (onStill) await js(`terrain2image.draw(), true`);
     let drawn;
     for (let i = 0; i < 900 && !drawn; i++) {
       await sleep(200);
@@ -74,7 +100,7 @@ try {
       return l && s ? l.product + " " + l.cols + " cells of " + l.cell + " m, top " + Math.round(l.top) + " m, " +
         (l.bytes / 1e6).toFixed(1) + " MB in " + l.requests + " requests; link " + location.hash : "nothing drawn"; })()`);
     const scroll = await js(`document.documentElement.scrollWidth > document.documentElement.clientWidth`);
-    console.log(`== ${n} ${link || "(default view)"}\n${status}\n${info}${scroll ? "\nPAGE SCROLLS SIDEWAYS" : ""}`);
+    console.log(`== ${n} ${link || "(default view)"} (opened ${entry})\n${status}\n${info}${scroll ? "\nPAGE SCROLLS SIDEWAYS" : ""}`);
     if (!drawn || drawn === "error") failed = true;
     else {
       const png = await js(`document.getElementById("plate").toDataURL("image/png")`);

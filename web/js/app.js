@@ -5,7 +5,7 @@ import init, { Source } from "../pkg/terrain2image.js";
 import { createPool } from "./pool.js";
 import { loadMask, loadWindow } from "./source.js";
 import { stillCovers, windowFor } from "./view.js";
-import { LOOKS, PLACES, STAGES, sceneFor, stretchRamp } from "./scenes.js";
+import { LOOK, PLACES, STAGES, START, sceneFor, stretchRamp } from "./scenes.js";
 
 const SAY = {
   starting: "Starting the renderer",
@@ -33,8 +33,14 @@ const SIZE = [1280, 720, 4]; // width, height, samples a pixel
 
 // ---- the view: everything the picture depends on, and what the link carries ----
 
-const defaultLook = matchMedia("(prefers-color-scheme: light)").matches ? "paper" : "night";
-const view = { look: defaultLook, stage: "haze" };
+const view = { stage: "haze" };
+const startPlace = PLACES.find((p) => p.id === START);
+
+/** Whether `v` is the view the still in index.html shows, so it needs no drawing. */
+function isStill(v) {
+  return v.place === START && v.stage === "haze" &&
+    ["heading", "pitch", "distance", "date", "time"].every((k) => v[k] === startPlace[k]);
+}
 
 function usePlace(p) {
   Object.assign(view, {
@@ -49,7 +55,7 @@ function readLink() {
   const q = new URLSearchParams(location.hash.slice(1));
   const at = (q.get("at") ?? "").split(",").map(Number);
   const preset = PLACES.find((p) => p.id === q.get("place"));
-  if (preset || view.place === undefined) usePlace(preset ?? PLACES[0]);
+  if (preset || view.place === undefined) usePlace(preset ?? startPlace);
   if (!preset && at.length === 2 && Math.abs(at[0]) <= 180 && at[1] >= -80 && at[1] <= 84) {
     const [lon, lat] = at;
     const deg = (v, pos, neg) => `${Math.abs(v).toFixed(2)}° ${v < 0 ? neg : pos}`;
@@ -63,7 +69,6 @@ function readLink() {
   view.distance = clamp(parseFloat(q.get("distance")), 8000, 500000, view.distance);
   if (/^\d{4}-\d\d-\d\d$/.test(q.get("date") ?? "")) view.date = q.get("date");
   if (/^([01]\d|2[0-3]):[0-5]\d$/.test(q.get("time") ?? "")) view.time = q.get("time");
-  if (q.get("look") in LOOKS) view.look = q.get("look");
   if (STAGES.some(([s]) => s === q.get("stage"))) view.stage = q.get("stage");
 }
 
@@ -71,7 +76,7 @@ function writeLink() {
   const q = new URLSearchParams();
   if (view.place) q.set("place", view.place);
   else q.set("at", `${view.lon},${view.lat}`);
-  for (const k of ["heading", "pitch", "distance", "date", "time", "look", "stage"]) q.set(k, view[k]);
+  for (const k of ["heading", "pitch", "distance", "date", "time", "stage"]) q.set(k, view[k]);
   history.replaceState(null, "", `#${q.toString().replaceAll("%3A", ":").replaceAll("%2C", ",")}`);
 }
 
@@ -98,7 +103,6 @@ function showControls() {
   $("heading").value = view.heading;
   $("pitch").value = view.pitch;
   $("distance").value = fromDistance(view.distance);
-  $("look").value = view.look;
   $("stage").value = view.stage;
   showOutputs();
 }
@@ -113,7 +117,6 @@ function showOutputs() {
 }
 
 function wireControls() {
-  $("look").replaceChildren(...Object.entries(LOOKS).map(([k, l]) => new Option(l.name, k)));
   $("stage").replaceChildren(...STAGES.map(([k, name]) => new Option(name, k)));
   $("controls").addEventListener("submit", (e) => e.preventDefault());
   $("controls").addEventListener("input", showOutputs);
@@ -130,7 +133,6 @@ function wireControls() {
       view.pitch = +$("pitch").value;
       // Keep a distance that came from a link unless the slider really moved.
       if (fromDistance(view.distance) !== +$("distance").value) view.distance = toDistance(+$("distance").value);
-      view.look = $("look").value;
       view.stage = $("stage").value;
     }
     writeLink();
@@ -150,7 +152,8 @@ function wireControls() {
     }
   });
   addEventListener("hashchange", () => {
-    if (state === "busy") return;
+    // A link typed in while the renderer starts, or while it works, is not taken up.
+    if (state === "busy" || !pool) return;
     readLink();
     showControls();
     draw();
@@ -259,9 +262,9 @@ async function ensureWindow(v, mine) {
 }
 
 /** The look's ramps as text; the land ramp spread out when the ground is higher than it goes. */
-async function rampsFor(look, top) {
+async function rampsFor(top) {
   const get = (file) => keep(ramps, file, () => text(`ramps/${file}`));
-  const [land, sea] = await Promise.all([get(LOOKS[look].land), get(LOOKS[look].sea)]);
+  const [land, sea] = await Promise.all([get(LOOK.land), get(LOOK.sea)]);
   return { land: stretchRamp(land, Math.ceil(top / 100) * 100), sea };
 }
 
@@ -310,7 +313,7 @@ async function draw() {
     if (!(await ensureWindow(v, mine))) return;
     const win = loaded;
     const scene = sceneFor(v);
-    const colours = await rampsFor(v.look, win.top);
+    const colours = await rampsFor(win.top);
     if (mine !== run) return;
     progress(SAY.drawing(...SIZE));
     const r = await pass(v, win, scene, colours, SIZE);
@@ -343,6 +346,15 @@ const fileStem = () => `terrain2image-${shown.scene.place ?? "view"}`;
 
 function savePicture() {
   if (shown) canvas.toBlob((b) => download(b, `${fileStem()}.png`), "image/png");
+  else {
+    // Nothing drawn yet: the picture on show is the still.
+    const still = $("still");
+    if (!still.naturalWidth) return;
+    const c = document.createElement("canvas");
+    [c.width, c.height] = [still.naturalWidth, still.naturalHeight];
+    c.getContext("2d").drawImage(still, 0, 0);
+    c.toBlob((b) => download(b, `terrain2image-${START}.png`), "image/png");
+  }
 }
 
 // ---- start ----
@@ -351,8 +363,12 @@ async function start() {
   wireControls();
   readLink();
   showControls();
-  setState("busy");
-  progress(SAY.starting);
+  // The still is the starting view, so opening the page with no link, or a link to that
+  // view, draws nothing. A link to any other view is drawn as soon as the renderer starts:
+  // whoever shared it meant it to be seen.
+  const still = isStill(view);
+  setState(still ? "ready" : "busy");
+  if (!still) progress(SAY.starting);
   try {
     if (typeof WebAssembly !== "object" || typeof Worker !== "function") throw new Error("no WebAssembly");
     await init();
@@ -361,15 +377,16 @@ async function start() {
     console.error(e);
     setState("ready");
     say(SAY.noWasm);
+    $("where").textContent = startPlace.name;
     return;
   }
   $("controls").hidden = false;
   $("actions").hidden = false;
   writeLink();
-  draw();
+  if (!still) draw();
 }
 
 // For checks driven from outside the page (dev/page/).
-globalThis.terrain2image = { shown: () => shown, loaded: () => loaded };
+globalThis.terrain2image = { shown: () => shown, loaded: () => loaded, draw: () => draw() };
 
 start();

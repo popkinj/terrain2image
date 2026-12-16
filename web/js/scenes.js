@@ -1,4 +1,4 @@
-// The playground's places and looks, and the scene file for a view.
+// The playground's places and its look, and the scene file for a view.
 // The names here are shown on the page.
 
 /**
@@ -9,7 +9,7 @@ export const PLACES = [
   { id: "vancouver-island", name: "Vancouver Island", lon: -125.4, lat: 49.6, heading: 222, pitch: 50, distance: 260000, date: "2026-08-28", time: "10:00", tz: "America/Vancouver" },
   { id: "strathcona", name: "Strathcona, Vancouver Island", lon: -125.6, lat: 49.65, heading: 200, pitch: 30, distance: 60000, date: "2026-07-15", time: "13:00", tz: "America/Vancouver" },
   { id: "rainier", name: "Mount Rainier", lon: -121.76, lat: 46.85, heading: 160, pitch: 28, distance: 45000, date: "2026-07-15", time: "13:00", tz: "America/Los_Angeles" },
-  { id: "grand-canyon", name: "Grand Canyon", lon: -112.1, lat: 36.1, heading: 20, pitch: 32, distance: 50000, date: "2026-10-15", time: "15:30", tz: "America/Phoenix" },
+  { id: "grand-canyon", name: "Grand Canyon", lon: -112.1, lat: 36.1, heading: 331, pitch: 34, distance: 51000, date: "2026-10-15", time: "13:30", tz: "America/Phoenix" },
   { id: "valais", name: "Valais Alps", lon: 7.75, lat: 46.0, heading: 180, pitch: 30, distance: 70000, date: "2026-07-15", time: "13:00", tz: "Europe/Zurich" },
   { id: "lofoten", name: "Lofoten", lon: 14.2, lat: 68.2, heading: 250, pitch: 30, distance: 90000, date: "2026-07-15", time: "13:00", tz: "Europe/Oslo" },
   { id: "fuji", name: "Mount Fuji", lon: 138.73, lat: 35.36, heading: 300, pitch: 25, distance: 50000, date: "2026-11-01", time: "09:00", tz: "Asia/Tokyo" },
@@ -17,34 +17,29 @@ export const PLACES = [
 ];
 
 /**
- * Looks: the colour ramps and the light. `land` and `sea` name files under ramps/;
- * `scene` is the rest of the scene file, after the camera and the sun's time.
+ * The place the page opens on. img/default-night.webp is its picture as PLACES has it,
+ * all stages, drawn earlier so that opening the page draws nothing (dev/page/README.md
+ * says how to draw it again after changing it).
  */
-export const LOOKS = {
-  night: {
-    name: "Night",
-    land: "land-night.txt", sea: "sea-night.txt",
-    exposure: 1.2,
-    sun: 'color = "#ffe2b8"\nintensity = 2.2\n',
-    scene: `
+export const START = "grand-canyon";
+
+/**
+ * The look every picture is drawn in, "night": the colour ramps and the light. `land` and
+ * `sea` name files under ramps/; `scene` is the rest of the scene file, after the camera
+ * and the sun's time.
+ */
+export const LOOK = {
+  land: "land-night.txt", sea: "sea-night.txt",
+  exposure: 1.2,
+  sun: 'color = "#ffe2b8"\nintensity = 2.2\n',
+  scene: `
 [sky]
 zenith = "#2c4a68"
 horizon = "#5a7186"
 intensity = 0.65
 `,
-    water: "#163a58",
-    haze: 'color = "#22384a"\n',
-  },
-  paper: {
-    name: "Sand paper",
-    land: "land-paper.txt", sea: "sea-paper.txt",
-    exposure: 1.0, sun: "", scene: "", water: "#1d4a6a", haze: "",
-  },
-  day: {
-    name: "Daylight",
-    land: "land.txt", sea: "sea.txt",
-    exposure: 1.0, sun: "", scene: "", water: "#0d3557", haze: "",
-  },
+  water: "#163a58",
+  haze: 'color = "#22384a"\n',
 };
 
 export const STAGES = [
@@ -88,7 +83,6 @@ export function zoneFor({ tz, lon }, date, time) {
  * beside it, and fixes the picture's size and samples.
  */
 export function sceneFor(view, files) {
-  const look = LOOKS[view.look];
   const out = files
     ? `path = "${files.picture}"\nwidth = ${files.width}\nheight = ${files.height}\nspp = ${files.spp}\n`
     : "";
@@ -102,19 +96,19 @@ distance = ${view.distance}
 fov = 40
 
 [output]
-${out}exposure = ${look.exposure.toFixed(1)}
+${out}exposure = ${LOOK.exposure.toFixed(1)}
 
 [sun]
 time = ${view.date}T${view.time}:00${zoneFor(view, view.date, view.time)}
-${look.sun}${look.scene}${files ? `\n[ramps]\nland = "${files.land}"\nsea = "${files.sea}"\n` : ""}
+${LOOK.sun}${LOOK.scene}${files ? `\n[ramps]\nland = "${files.land}"\nsea = "${files.sea}"\n` : ""}
 [water]
 isobaths = 0
-color = "${look.water}"
+color = "${LOOK.water}"
 clarity = [1, 2, 3]   # murky: the elevation data has no sea floor, so the sea is one colour
 
 [haze]
 distance = ${Math.round(Math.max(100000, view.distance * 1.5))}
-${look.haze}`;
+${LOOK.haze}`;
 }
 
 /**

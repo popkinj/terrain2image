@@ -5,11 +5,14 @@ Re-run these after any change to `web/js/`, the renderer or the WASM build. They
 and, for the comparison, GDAL's Python bindings and numpy.
 
 - `check.mjs BASE OUT_DIR ['#link' …]` opens the page in a headless Chrome with a throwaway
-  profile, once per link (default: the page's first view), waits for the picture and saves
-  `OUT_DIR/N.png` (the canvas) and `N.zip` (the scene and elevation the page drew from). It
-  prints the status line and any page errors.
+  profile, once per link (default: the page's first view). With no link, or a link to the
+  still's view, the page shows the still and draws nothing: the check fails if it fetched
+  any elevation, or if with no link it drew, and then asks it to draw. A link to any other
+  view the page draws by itself. The check waits for the picture and saves `OUT_DIR/N.png`
+  (the canvas) and `N.zip` (the scene and elevation the page drew from). It prints how the
+  page opened (`on the still` or `drawing by itself`), the status line and any page errors.
   - `WIDTH=390 HEIGHT=844` sets the window; `SHOT=1` also saves a screenshot as `N-page.png`;
-    `SCHEME=light` or `dark` sets the colour scheme.
+    `SCHEME=light` or `dark` sets the page's colour scheme (the pictures are night in both).
 - `compare.sh OUT_DIR` unzips each `N.zip`, draws its `scene.toml` with
   `target/release/terrain2image` and compares the result with `N.png` pixel for pixel. It
   prints IDENTICAL or DIFFERENT for each and fails on any difference.
@@ -24,6 +27,29 @@ dev/page/compare.sh /tmp/page-check
 ```
 
 `dev/` is not deployed, so `check.mjs` works against the dev server, not the live site.
+
+## The still
+
+The page opens on `START` in `web/js/scenes.js` (its place as `PLACES` has it, all stages)
+and shows `web/img/default-night.webp` without drawing. After changing that place's camera
+or sun, the look or the renderer, draw it again from the page's own canvas and write it as
+WebP at quality 90 (about 140 KB):
+
+```sh
+node dev/page/check.mjs http://127.0.0.1:8010 /tmp/still
+python3 -c 'from PIL import Image
+Image.open("/tmp/still/0.png").convert("RGB").save("web/img/default-night.webp", quality=90, method=6)'
+```
+
+The check must say `(opened on the still)`.
+
+## Results (2026-12-16, sol)
+
+Every picture in the night look, with no colour control. Each IDENTICAL, 0 of 921,600 pixels
+different: the Grand Canyon start view with no link, from its full link, and from an older
+link with `look=paper` (no longer read), each opening on the still with no elevation
+fetched; and `#place=fuji&stage=sun` and `#place=rainier`, each drawing by itself. The start
+view drawn again is identical to the render `default-night.webp` was made from.
 
 ## Results (2026-12-11, sol)
 
