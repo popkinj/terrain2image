@@ -43,6 +43,16 @@ Image.open("/tmp/still/0.png").convert("RGB").save("web/img/default-night.webp",
 
 The check must say `(opened on the still)`.
 
+The share card (`og:image` in `web/index.html`) is the same picture cropped to 1200×630.
+Make it again whenever the still changes, under a new filename: Facebook, X and LinkedIn
+cache a share image by its URL, so a new picture at the old URL keeps showing the old one.
+Update `og:image` and `og:image:alt` to match, and `git rm` the old file.
+
+```sh
+magick web/img/default-night.webp -resize 1200x675 -gravity center -crop 1200x630+0+0 \
+  +repage -strip -quality 88 web/img/og-<place>.jpg
+```
+
 ## Results (2026-12-16, sol)
 
 Every picture in the night look, with no colour control. Each IDENTICAL, 0 of 921,600 pixels
